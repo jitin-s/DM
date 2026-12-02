@@ -26,6 +26,7 @@ import { AnimeDetailsSkeleton } from '../components/ui/Skeleton';
 import { AdsterraBanner300x250, AdsterraNativeBanner, AdsterraSmartlinkButton } from '../components/ads/adsterra';
 import { CharactersAndCastSection } from '../components/cast/CharactersAndCastSection';
 import { CastProfileModal, CastModalTarget } from '../components/cast/CastProfileModal';
+import { ShareBar } from '../components/common/ShareBar';
 
 export const AnimeDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -270,7 +271,7 @@ export const AnimeDetailsPage: React.FC = () => {
           </div>
 
           {/* Details Content Right */}
-          <div className="flex-1 space-y-4">
+          <div className="flex-1 min-w-0 w-full space-y-4">
             <div className="space-y-1">
               <p className="text-xs sm:text-sm font-semibold text-[#F01428] uppercase font-display tracking-wider">
                 {anime.title?.native} • {anime.title?.romaji}
@@ -374,6 +375,13 @@ export const AnimeDetailsPage: React.FC = () => {
                 <span className="font-semibold text-emerald-400">{anime.scorePercent || 85}% Positive</span>
               </div>
             </div>
+
+            {/* Social Sharing Strip (WhatsApp, Telegram, Discord, Instagram, Copy Link) */}
+            <ShareBar
+              title={`Watch ${getDisplayTitle(anime.title)} on DevilMotion`}
+              description="Stream anime in Ultra HD sub & dub on DevilMotion."
+              label="Share This Anime"
+            />
           </div>
         </div>
 

@@ -26,6 +26,7 @@ import { AdsterraBanner300x250, AdsterraNativeBanner, AdsterraSmartlinkButton } 
 import { EpisodeCastSection } from '../components/cast/EpisodeCastSection';
 import { CastProfileModal, CastModalTarget } from '../components/cast/CastProfileModal';
 import { EpisodeRatingBox } from '../components/rating/EpisodeRatingBox';
+import { ShareBar } from '../components/common/ShareBar';
 
 // Helper to ensure 100% white-label DevilMotion server presentation
 const formatServerLabel = (server: { id: string; name: string; whiteLabelName?: string }, index?: number): string => {
@@ -689,6 +690,17 @@ export const WatchPage: React.FC = () => {
               episodeId={stableEpisodeId}
               episodeNumber={currentEpNum}
             />
+
+            {/* Episode Social Share Bar (WhatsApp, Telegram, Discord, Instagram, Copy Link) */}
+            <ShareBar
+              title={`${getDisplayTitle(anime.title)} — Episode ${currentEpNum}${
+                currentEpisode?.title && currentEpisode.hasRealTitle !== false
+                  ? `: ${currentEpisode.title}`
+                  : ''
+              }`}
+              description="Watch on DevilMotion in Ultra HD"
+              label={`Share Episode ${currentEpNum}`}
+            />
           </div>
 
           {/* Right Sidebar: Episode Selector & Playlist */}
@@ -698,7 +710,7 @@ export const WatchPage: React.FC = () => {
               <AdsterraBanner300x250 />
             </div>
 
-            <div className="bg-[#121218] border border-white/[0.08] rounded-2xl p-4 shadow-xl flex flex-col h-[600px]">
+            <div className="bg-[#121218] border border-white/[0.08] rounded-2xl p-4 shadow-xl flex flex-col h-[440px] lg:h-[600px]">
               {/* Header */}
               <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
                 <div className="flex items-center gap-2">

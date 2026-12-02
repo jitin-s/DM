@@ -26,10 +26,11 @@
     --font-mono: 'Space Grotesk', monospace;
   }
 
-  body {
+  html, body {
     background-color: var(--bg-primary);
     color: var(--text-primary);
     font-family: var(--font-body);
+    max-width: 100%;
     overflow-x: hidden;
   }
 

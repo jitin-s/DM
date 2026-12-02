@@ -4,7 +4,7 @@ import { Navbar } from '../navigation/Navbar';
 import { Footer } from '../footer/Footer';
 import { SearchModal } from '../search/SearchModal';
 import { TopProgressBar } from '../navigation/TopProgressBar';
-import { AdsterraPopupModal, AdsterraFloatingPopup } from '../ads/adsterra';
+import { AdsterraPopupModal, AdsterraFloatingPopup, AdsterraSocialBar } from '../ads/adsterra';
 
 export const Layout: React.FC = () => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -20,6 +20,7 @@ export const Layout: React.FC = () => {
 
       <Footer />
       <SearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+      <AdsterraSocialBar />
       <AdsterraPopupModal />
       <AdsterraFloatingPopup />
     </div>
