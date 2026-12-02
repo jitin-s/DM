@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useSearchParams, Link, useLocation } from 'react-router-dom';
 import {
   SkipBack,
   SkipForward,
@@ -16,13 +16,12 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useWatchlist } from '../context/WatchlistContext';
+import { usePreferences } from '../context/PreferencesContext';
 import { Badge } from '../components/ui/Badge';
 import { AnimeCard } from '../components/cards/AnimeCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { VidWavePlayer } from '../components/player/VidWavePlayer';
-import { DemonPageLoader } from '../components/common/DemonPageLoader';
-import { useNavigationLoading } from '../context/NavigationLoadingContext';
-import { ADS_ENABLED } from '../config/adsConfig';
+import { WatchPageSkeleton } from '../components/ui/Skeleton';
 import { AdsterraBanner300x250, AdsterraNativeBanner, AdsterraSmartlinkButton } from '../components/ads/adsterra';
 
 // Helper to ensure 100% white-label DevilMotion server presentation
@@ -43,10 +42,12 @@ const formatServerLabel = (server: { id: string; name: string; whiteLabelName?: 
 export const WatchPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const { isInWatchlist, toggleWatchlist, addToHistory } = useWatchlist();
-  const { triggerLoading, dismissLoading } = useNavigationLoading();
+  const { getDisplayTitle } = usePreferences();
 
-  const [anime, setAnime] = useState<any>(null);
+  const initialCached = (location.state as any)?.anime || api.getCachedAnimeSummary(id);
+  const [anime, setAnime] = useState<any>(initialCached || null);
   const [isAnimeLoading, setIsAnimeLoading] = useState(true);
   const currentEpNum = parseInt(searchParams.get('ep') || '1', 10);
 
@@ -74,6 +75,7 @@ export const WatchPage: React.FC = () => {
   const [selectedEpRange, setSelectedEpRange] = useState<number>(0);
   const lastSavedTimeRef = useRef<number>(0);
   const lastProgressSecondsRef = useRef<number>(0);
+  const streamRequestIdRef = useRef<number>(0);
 
   const [watchedEpisodes, setWatchedEpisodes] = useState<number[]>(() => {
     try {
@@ -84,13 +86,19 @@ export const WatchPage: React.FC = () => {
     }
   });
 
-  // Fetch anime metadata
+  // Fetch full anime metadata concurrently (without blocking player or stream resolution)
   useEffect(() => {
     if (!id) return;
+    let active = true;
+    const preloaded = (location.state as any)?.anime || api.getCachedAnimeSummary(id);
+    if (preloaded) {
+      setAnime(preloaded);
+    }
     setIsAnimeLoading(true);
     api
       .getAnimeDetails(id)
       .then(res => {
+        if (!active) return;
         if (res) {
           setAnime(res);
           const audios: ('sub' | 'dub' | 'hindi')[] = ['sub', 'dub'];
@@ -99,12 +107,16 @@ export const WatchPage: React.FC = () => {
         }
       })
       .catch((err) => {
+        if (!active) return;
         console.error('Failed to load anime for watch page:', err);
       })
       .finally(() => {
-        setIsAnimeLoading(false);
-        dismissLoading();
+        if (active) setIsAnimeLoading(false);
       });
+
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   // Synchronize episode playlist range selector with current episode
@@ -117,22 +129,23 @@ export const WatchPage: React.FC = () => {
     setSelectedEpRange(rangeIdx);
   }, [currentEpNum, anime]);
 
-  // Check live stream audio availability whenever anime or episode changes
+  // Check live stream audio availability concurrently using route id (zero waiting for anime details)
   useEffect(() => {
-    if (!anime) return;
-    const animeIdentifier = anime.anilistId || anime.id;
+    const animeIdentifier = anime?.anilistId || id;
+    if (!animeIdentifier) return;
+    let active = true;
     setLanguageStatus(prev => ({ ...prev, dub: 'checking', hindi: 'checking' }));
 
     api
-      .getStreamAvailability(animeIdentifier, currentEpNum)
+      .getStreamAvailability(String(animeIdentifier), currentEpNum)
       .then(res => {
+        if (!active) return;
         if (res?.availableAudios) {
           setAvailableAudios(res.availableAudios);
         }
         if (res?.languageStatus) {
           setLanguageStatus(res.languageStatus);
         }
-        // If current audio is not available on this episode (and user didn't explicitly pick hindi), auto-switch
         if (audioTrack !== 'hindi' && res?.availableAudios && !res.availableAudios.includes(audioTrack)) {
           const fallback = res.availableAudios.includes('sub') ? 'sub' : res.availableAudios[0];
           if (fallback && fallback !== audioTrack) {
@@ -141,13 +154,18 @@ export const WatchPage: React.FC = () => {
         }
       })
       .catch(() => {
+        if (!active) return;
         setLanguageStatus({
           sub: 'available',
           dub: 'available',
           hindi: 'unavailable',
         });
       });
-  }, [anime?.id, anime?.anilistId, currentEpNum]);
+
+    return () => {
+      active = false;
+    };
+  }, [id, anime?.anilistId, currentEpNum]);
 
   // Track watch history
   useEffect(() => {
@@ -177,21 +195,24 @@ export const WatchPage: React.FC = () => {
     });
   }, [currentEpNum, id]);
 
-  // Resolve Real-Time Stream Embed across all configured providers
-  const fetchStreamData = useCallback((targetAudio?: 'sub' | 'dub' | 'hindi', targetServer?: string, seekTime?: number) => {
-    if (!anime) return;
+  // Resolve Real-Time Stream Embed immediately & concurrently with race-condition guard
+  const fetchStreamData = useCallback((targetAudio?: 'sub' | 'dub' | 'hindi', targetServer?: string, seekTime?: number, forceRefresh = false) => {
+    const animeIdentifier = anime?.anilistId || anime?.id || id;
+    if (!animeIdentifier) return;
+
+    const reqId = ++streamRequestIdRef.current;
     setIsStreamLoading(true);
     setStreamError(null);
     setStreamingState('CHECKING');
 
     const activeAudio = targetAudio || audioTrack;
     const activeServer = targetServer !== undefined ? targetServer : selectedServer;
-    const animeIdentifier = anime.anilistId || anime.id;
     const timeToSeek = seekTime !== undefined ? seekTime : lastProgressSecondsRef.current;
 
     api
-      .getStream(animeIdentifier, currentEpNum, activeAudio, activeServer, timeToSeek)
+      .getStream(String(animeIdentifier), currentEpNum, activeAudio, activeServer, timeToSeek, forceRefresh)
       .then(data => {
+        if (reqId !== streamRequestIdRef.current) return;
         setStreamData(data);
         setStreamingState('SOURCE_FOUND');
         if (data?.stream?.availableAudios) {
@@ -208,14 +229,16 @@ export const WatchPage: React.FC = () => {
         }
       })
       .catch(() => {
+        if (reqId !== streamRequestIdRef.current) return;
         setStreamingState('FAILED');
         setStreamError('Failed to establish connection with DevilMotion streaming node.');
       })
       .finally(() => {
-        setIsStreamLoading(false);
-        dismissLoading();
+        if (reqId === streamRequestIdRef.current) {
+          setIsStreamLoading(false);
+        }
       });
-  }, [anime, currentEpNum, audioTrack, selectedServer]);
+  }, [id, anime?.anilistId, anime?.id, currentEpNum, audioTrack, selectedServer]);
 
   useEffect(() => {
     fetchStreamData();
@@ -259,15 +282,8 @@ export const WatchPage: React.FC = () => {
     }
   };
 
-  if (isAnimeLoading) {
-    return (
-      <DemonPageLoader
-        fullScreen={true}
-        message="Entering DevilMotion Streaming Chamber..."
-        subMessage="Harmonizing high-speed video servers for zero-buffer playback..."
-        destination={`/watch/${id}`}
-      />
-    );
+  if (!anime && isAnimeLoading) {
+    return <WatchPageSkeleton />;
   }
 
   if (!anime) {
@@ -348,7 +364,6 @@ export const WatchPage: React.FC = () => {
 
   const handlePrevEp = () => {
     if (hasPrev) {
-      triggerLoading(`Switching to Episode ${currentEpNum - 1}...`, 'Harmonizing high-speed streaming node...');
       setIsStreamLoading(true);
       setStreamingState('CHECKING');
       setSearchParams({ ep: (currentEpNum - 1).toString() });
@@ -358,7 +373,6 @@ export const WatchPage: React.FC = () => {
 
   const handleNextEp = () => {
     if (hasNext) {
-      triggerLoading(`Switching to Episode ${currentEpNum + 1}...`, 'Harmonizing high-speed streaming node...');
       setIsStreamLoading(true);
       setStreamingState('CHECKING');
       setSearchParams({ ep: (currentEpNum + 1).toString() });
@@ -402,12 +416,12 @@ export const WatchPage: React.FC = () => {
         {/* Breadcrumb Navigation */}
         <div className="flex items-center justify-between text-xs text-[#9E9EB2] mb-4">
           <div className="flex items-center gap-2">
-            <Link to="/anime" className="hover:text-white transition-colors flex items-center gap-1">
-              <ArrowLeft className="w-3.5 h-3.5" /> Catalog
+            <Link to="/filter" className="hover:text-white transition-colors flex items-center gap-1">
+              <ArrowLeft className="w-3.5 h-3.5" /> Filter
             </Link>
             <span>/</span>
-            <Link to={`/anime/${anime.id || anime.anilistId}`} className="hover:text-white truncate max-w-[200px] sm:max-w-md">
-              {anime.title.english || anime.title.romaji}
+            <Link to={`/anime/${anime.id || anime.anilistId}`} state={{ anime }} className="hover:text-white truncate max-w-[200px] sm:max-w-md">
+              {getDisplayTitle(anime.title)}
             </Link>
             <span>/</span>
             <span className="text-white font-semibold">Episode {currentEpisode?.number || 1}</span>
@@ -436,7 +450,7 @@ export const WatchPage: React.FC = () => {
 
               <VidWavePlayer
                 embedUrl={embedUrl}
-                title={`${anime.title.english || anime.title.romaji} - Episode ${currentEpNum}`}
+                title={`${getDisplayTitle(anime.title)} - Episode ${currentEpNum}`}
                 episodeNumber={currentEpNum}
                 posterUrl={currentEpisode?.thumbnail || anime.bannerImage || anime.coverImage?.large}
                 isPlaying={isPlaying}
@@ -447,7 +461,7 @@ export const WatchPage: React.FC = () => {
                 onError={handlePlayerError}
                 isLoading={isStreamLoading}
                 streamError={streamError}
-                onRetry={() => fetchStreamData()}
+                onRetry={() => fetchStreamData(audioTrack, selectedServer, lastProgressSecondsRef.current, true)}
                 audio={audioTrack}
                 providerName="DevilMotion Stream Node"
                 streamingState={streamingState}
@@ -756,10 +770,6 @@ export const WatchPage: React.FC = () => {
                           setIsPlaying(true);
                           return;
                         }
-                        triggerLoading(
-                          `Switching to Episode ${ep.number}...`,
-                          `Loading stream for ${ep.title || `Episode ${ep.number}`}...`
-                        );
                         setIsStreamLoading(true);
                         setStreamingState('CHECKING');
                         setSearchParams({ ep: ep.number.toString() });

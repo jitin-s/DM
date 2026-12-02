@@ -23,7 +23,6 @@ import {
 } from 'lucide-react';
 import { useWatchlist } from '../../context/WatchlistContext';
 import { usePreferences } from '../../context/PreferencesContext';
-import { useNavigationLoading } from '../../context/NavigationLoadingContext';
 import { api } from '../../services/api';
 import { AnimeItem } from '../../types/anime';
 import { ALL_ANIME_GENRES } from '../../constants/animeConstants';
@@ -75,7 +74,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
   const navigate = useNavigate();
   const { watchlistIds } = useWatchlist();
   const { titleLanguage, toggleTitleLanguage, getDisplayTitle } = usePreferences();
-  const { triggerLoading } = useNavigationLoading();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -182,11 +180,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
   const handleRandomAnime = async () => {
     if (isPickingRandom) return;
     setIsPickingRandom(true);
-    triggerLoading('Summoning Random Anime...', 'Drawing a title from the DevilMotion archives...');
+    api.preloadRouteChunk('details');
     try {
       const anime = await api.getRandomAnime();
       if (anime?.id) {
-        navigate(`/anime/${anime.id}`);
+        api.primeAnimeSummary(anime);
+        navigate(`/anime/${anime.id}`, { state: { anime } });
       } else {
         navigate('/filter?sort=trending');
       }
@@ -213,36 +212,36 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
             : 'bg-gradient-to-b from-[#08080A]/95 via-[#08080A]/65 to-transparent py-3'
         }`}
       >
-        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-3">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 h-11 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Drawer Toggle + Brand Logo + Desktop Inline Search */}
-          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setIsDrawerOpen(true)}
               aria-label="Toggle navigation menu"
-              className="p-2 rounded-lg text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-all duration-150 active:scale-95 cursor-pointer shrink-0"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-all duration-150 active:scale-95 cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
 
             <Link
               to="/"
-              className="flex items-center gap-2 group transition-transform duration-150 active:scale-95 shrink-0"
+              className="inline-flex items-center h-9 group transition-transform duration-150 active:scale-95 shrink-0"
             >
               <div className="relative h-7 sm:h-8 flex items-center">
                 <img
                   src="/logo_cropped.png"
                   alt="DEVILMOTION"
-                  className="h-full w-auto max-w-[125px] sm:max-w-[165px] object-contain drop-shadow-[0_0_12px_rgba(240,20,40,0.35)] group-hover:drop-shadow-[0_0_20px_rgba(240,20,40,0.6)] transition-all duration-200"
+                  className="h-full w-auto max-w-[125px] sm:max-w-[155px] object-contain drop-shadow-[0_0_12px_rgba(240,20,40,0.35)] group-hover:drop-shadow-[0_0_20px_rgba(240,20,40,0.6)] transition-all duration-200"
                 />
               </div>
             </Link>
 
             {/* Desktop Inline Search Bar with Integrated Filter Pill & Suggestions */}
-            <div ref={searchBoxRef} className="relative hidden lg:block w-[270px] xl:w-[320px]">
+            <div ref={searchBoxRef} className="relative hidden lg:block w-[220px] xl:w-[235px] 2xl:w-[290px]">
               <form
                 onSubmit={handleInlineSubmit}
-                className="flex items-center bg-[#14141D] hover:bg-[#181823] border border-white/10 focus-within:border-[#F01428]/70 rounded-xl px-2.5 py-1.5 transition-colors shadow-inner"
+                className="h-9 flex items-center bg-[#14141D] hover:bg-[#181823] border border-white/10 focus-within:border-[#F01428]/70 rounded-lg px-2.5 transition-colors shadow-inner"
               >
                 <Search className="w-4 h-4 text-[#F01428] shrink-0 mr-2" />
                 <input
@@ -304,7 +303,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                           <Link
                             key={item.id}
                             to={`/anime/${item.id}`}
+                            state={{ anime: item }}
+                            onMouseEnter={() => api.prefetchAnimeDetails(item.id)}
                             onClick={() => {
+                              api.primeAnimeSummary(item);
                               setShowInlineDropdown(false);
                               setInlineQuery('');
                             }}
@@ -348,22 +350,27 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
           </div>
 
           {/* Center: Compact Primary Navigation Links */}
-          <nav className="hidden xl:flex items-center gap-0.5">
+          <nav className="hidden xl:flex items-center gap-1">
             {PRIMARY_NAV_LINKS.map(link => {
               const active = checkIsActive(link.path);
               return (
                 <Link
                   key={link.name}
                   to={link.path}
-                  className={`relative px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap ${
+                  onMouseEnter={() => {
+                    if (link.path === '/movies') api.preloadRouteChunk('movies');
+                    else if (link.path === '/schedule') api.preloadRouteChunk('schedule');
+                    else if (link.path.startsWith('/filter')) api.preloadRouteChunk('filter');
+                  }}
+                  className={`relative h-9 inline-flex items-center justify-center px-2.5 text-xs font-semibold leading-none rounded-lg transition-all duration-150 whitespace-nowrap ${
                     active
                       ? 'text-white bg-white/[0.08]'
                       : 'text-[#A8A8BC] hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
-                  {link.name}
+                  <span>{link.name}</span>
                   {active && (
-                    <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-4 h-0.5 bg-[#F01428] rounded-full shadow-[0_0_8px_#F01428]" />
+                    <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-4 h-0.5 bg-[#F01428] rounded-full shadow-[0_0_8px_#F01428]" />
                   )}
                 </Link>
               );
@@ -373,32 +380,32 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               onClick={handleRandomAnime}
               disabled={isPickingRandom}
               title="Open Random Anime"
-              className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-[#A8A8BC] hover:text-white hover:bg-white/[0.05] transition-all duration-150 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-2.5 text-xs font-semibold leading-none rounded-lg text-[#A8A8BC] hover:text-white hover:bg-white/[0.05] transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95"
             >
-              <Shuffle className={`w-3.5 h-3.5 text-[#F01428] ${isPickingRandom ? 'animate-spin' : ''}`} />
+              <Shuffle className={`w-3.5 h-3.5 text-[#F01428] shrink-0 ${isPickingRandom ? 'animate-spin' : ''}`} />
               <span>Random</span>
             </button>
           </nav>
 
-          {/* Right: EN/JP Toggle, VIP Link, Mobile Search, Watchlist */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Right: EN/JP Toggle, VIP Link, Mobile Search, Watchlist (Uniform h-9 Vertical Center Alignment) */}
+          <div className="flex items-center gap-2 shrink-0">
             {/* EN / JP Title Language Switcher */}
             <button
               type="button"
               onClick={toggleTitleLanguage}
               title={`Switch anime titles to ${titleLanguage === 'en' ? 'Japanese/Romaji' : 'English'}`}
               aria-label="Toggle anime title language"
-              className="hidden sm:inline-flex items-center rounded-lg bg-[#15151E] border border-white/10 p-0.5 text-[10px] font-bold cursor-pointer hover:border-white/25 transition-colors"
+              className="hidden sm:inline-flex h-9 items-center justify-center rounded-lg bg-[#15151E] border border-white/10 p-0.5 text-[10px] font-bold leading-none cursor-pointer hover:border-white/25 transition-colors shrink-0"
             >
               <span
-                className={`px-1.5 py-1 rounded-md transition-colors ${
+                className={`h-full px-2 inline-flex items-center justify-center rounded-md transition-colors ${
                   titleLanguage === 'en' ? 'bg-[#F01428] text-white' : 'text-[#8E8EA4]'
                 }`}
               >
                 EN
               </span>
               <span
-                className={`px-1.5 py-1 rounded-md transition-colors ${
+                className={`h-full px-2 inline-flex items-center justify-center rounded-md transition-colors ${
                   titleLanguage === 'jp' ? 'bg-[#F01428] text-white' : 'text-[#8E8EA4]'
                 }`}
               >
@@ -406,19 +413,21 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               </span>
             </button>
 
-            {/* Adsterra VIP Smartlink */}
-            <div className="hidden md:flex shrink-0">
-              <AdsterraSmartlinkButton variant="nav" label="VIP 4K" />
-            </div>
+            {/* Adsterra VIP Smartlink - Aligned identically (h-9 inline-flex items-center) */}
+            <AdsterraSmartlinkButton
+              variant="nav"
+              label="VIP Server"
+              className="hidden md:inline-flex"
+            />
 
             {/* Mobile / Compact Search Trigger Button (opens SearchModal) */}
             <button
               type="button"
               onClick={onOpenSearch}
               aria-label="Open search"
-              className="lg:hidden flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#C4C4D4] bg-white/[0.06] hover:bg-white/[0.1] hover:text-white border border-white/10 rounded-lg transition-all duration-150 cursor-pointer"
+              className="lg:hidden h-9 inline-flex items-center justify-center gap-1.5 px-2.5 text-xs font-semibold leading-none text-[#C4C4D4] bg-white/[0.06] hover:bg-white/[0.1] hover:text-white border border-white/10 rounded-lg transition-all duration-150 cursor-pointer shrink-0"
             >
-              <Search className="w-4 h-4 text-[#F01428]" />
+              <Search className="w-4 h-4 text-[#F01428] shrink-0" />
               <span className="hidden sm:inline">Search</span>
             </button>
 
@@ -429,7 +438,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               disabled={isPickingRandom}
               aria-label="Random anime"
               title="Random Anime"
-              className="xl:hidden p-2 text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] rounded-lg border border-white/10 transition-colors cursor-pointer"
+              className="xl:hidden h-9 w-9 inline-flex items-center justify-center text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] rounded-lg border border-white/10 transition-colors cursor-pointer shrink-0"
             >
               <Shuffle className={`w-4 h-4 text-[#F01428] ${isPickingRandom ? 'animate-spin' : ''}`} />
             </button>
@@ -439,11 +448,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               to="/watchlist"
               aria-label="Watchlist"
               title="Watchlist"
-              className="relative p-2 text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] rounded-lg transition-colors border border-white/10"
+              className="relative h-9 w-9 inline-flex items-center justify-center text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] rounded-lg transition-colors border border-white/10 shrink-0"
             >
-              <Bookmark className="w-4 h-4 sm:w-5 sm:h-5" />
+              <Bookmark className="w-4 h-4" />
               {watchlistIds.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#F01428] text-white text-[10px] font-bold flex items-center justify-center shadow-md shadow-[#F01428]/50">
+                <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#F01428] text-white text-[10px] font-bold flex items-center justify-center shadow-md shadow-[#F01428]/50">
                   {watchlistIds.length}
                 </span>
               )}

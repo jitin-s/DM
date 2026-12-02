@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Clapperboard, Filter, Loader2, RotateCcw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Clapperboard, Filter, Loader2, Home } from 'lucide-react';
 import { api } from '../services/api';
 import { AnimeItem } from '../types/anime';
 import { AnimeCard } from '../components/cards/AnimeCard';
 import { CardSkeleton } from '../components/ui/Skeleton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Button } from '../components/ui/Button';
-import { GENRES_LIST } from '../constants/animeConstants';
+import { ALL_ANIME_GENRES } from '../constants/animeConstants';
 import { AdsterraNativeBanner } from '../components/ads/adsterra';
 
 export const MoviesPage: React.FC = () => {
@@ -82,8 +83,17 @@ export const MoviesPage: React.FC = () => {
   };
 
   return (
-    <div className="pt-24 sm:pt-28 pb-16 min-h-screen">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="pt-20 sm:pt-24 pb-16 min-h-screen">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Breadcrumb */}
+        <nav className="flex items-center gap-2 text-xs text-[#9E9EB2] mb-4">
+          <Link to="/" className="hover:text-white inline-flex items-center gap-1 transition-colors">
+            <Home className="w-3.5 h-3.5 text-[#F01428]" /> Home
+          </Link>
+          <span>•</span>
+          <span className="text-white font-semibold">Anime Movies</span>
+        </nav>
+
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 pb-6 border-b border-white/[0.08]">
           <div>
@@ -108,7 +118,7 @@ export const MoviesPage: React.FC = () => {
                 className="bg-transparent text-white focus:outline-none cursor-pointer"
               >
                 <option value="ALL" className="bg-[#1C1C26]">All Genres</option>
-                {GENRES_LIST.map(g => (
+                {ALL_ANIME_GENRES.filter(g => !g.isTag).map(g => (
                   <option key={g.name} value={g.name} className="bg-[#1C1C26]">
                     {g.name}
                   </option>

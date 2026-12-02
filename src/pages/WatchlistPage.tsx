@@ -1,17 +1,32 @@
-import React, { useState } from 'react';
-import { Bookmark, Trash2, Flame } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Bookmark, Trash2, Home } from 'lucide-react';
 import { useWatchlist } from '../context/WatchlistContext';
 import { AnimeCard } from '../components/cards/AnimeCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { DEMON_MESSAGES } from '../config/demonMessages';
 
 export const WatchlistPage: React.FC = () => {
+  const location = useLocation();
   const { watchlistItems, removeFromWatchlist, historyItems, removeFromHistory, clearHistory } = useWatchlist();
-  const [activeTab, setActiveTab] = useState<'watchlist' | 'history'>('watchlist');
+  const [activeTab, setActiveTab] = useState<'watchlist' | 'history'>(
+    location.pathname === '/history' ? 'history' : 'watchlist'
+  );
+
+  useEffect(() => {
+    setActiveTab(location.pathname === '/history' ? 'history' : 'watchlist');
+  }, [location.pathname]);
 
   return (
-    <div className="pt-24 sm:pt-28 pb-16 min-h-screen">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="pt-20 sm:pt-24 pb-16 min-h-screen">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+        <nav className="flex items-center gap-2 text-xs text-[#9E9EB2] mb-4">
+          <Link to="/" className="hover:text-white inline-flex items-center gap-1 transition-colors">
+            <Home className="w-3.5 h-3.5 text-[#F01428]" /> Home
+          </Link>
+          <span>•</span>
+          <span className="text-white font-semibold">{activeTab === 'history' ? 'History' : 'Watchlist'}</span>
+        </nav>
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 pb-6 border-b border-white/[0.08]">
           <div>
@@ -70,7 +85,7 @@ export const WatchlistPage: React.FC = () => {
                     <button
                       onClick={() => removeFromWatchlist(anime.id)}
                       title="Banish from Grimoire"
-                      className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-[#F01428] text-white/70 hover:text-white transition-colors opacity-0 group-hover:opacity-100 shadow-md cursor-pointer"
+                      className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-[#F01428] text-white/80 hover:text-white transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 shadow-md cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -110,7 +125,7 @@ export const WatchlistPage: React.FC = () => {
                       <button
                         onClick={() => removeFromHistory(anime.id)}
                         title="Remove Footstep"
-                        className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-[#F01428] text-white/70 hover:text-white transition-colors opacity-0 group-hover:opacity-100 shadow-md cursor-pointer"
+                        className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-[#F01428] text-white/80 hover:text-white transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 shadow-md cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

@@ -441,6 +441,7 @@ export class AniListService {
     genres?: string[];
     format?: string;
     status?: string;
+    countryOfOrigin?: string;
     year?: number;
     startYear?: number;
     endYear?: number;
@@ -456,6 +457,7 @@ export class AniListService {
       genres,
       format,
       status,
+      countryOfOrigin,
       year,
       startYear,
       endYear,
@@ -493,6 +495,7 @@ export class AniListService {
         $tag_in: [String],
         $format: MediaFormat,
         $status: MediaStatus,
+        $countryOfOrigin: CountryCode,
         $seasonYear: Int,
         $season: MediaSeason,
         $averageScore_greater: Int,
@@ -512,6 +515,7 @@ export class AniListService {
             tag_in: $tag_in,
             format: $format,
             status: $status,
+            countryOfOrigin: $countryOfOrigin,
             seasonYear: $seasonYear,
             season: $season,
             averageScore_greater: $averageScore_greater,
@@ -537,6 +541,7 @@ export class AniListService {
     if (tagList.length > 0) variables.tag_in = tagList;
     if (format && format !== 'ALL') variables.format = format;
     if (status && status !== 'ALL') variables.status = status;
+    if (countryOfOrigin && countryOfOrigin !== 'ALL') variables.countryOfOrigin = countryOfOrigin;
     if (year && !isNaN(year)) variables.seasonYear = year;
     if (season && season !== 'ALL') variables.season = season;
     if (minScore && !isNaN(minScore) && minScore > 0) {

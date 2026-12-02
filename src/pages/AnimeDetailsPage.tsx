@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   Play,
   Bookmark,
@@ -10,7 +10,6 @@ import {
   Tv,
   Share2,
   Check,
-  Loader2,
   Users,
   Layers,
 } from 'lucide-react';
@@ -23,67 +22,85 @@ import { EpisodeCard } from '../components/cards/EpisodeCard';
 import { AnimeCard } from '../components/cards/AnimeCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { AnimeEmberParticles } from '../components/common/AnimeEmberParticles';
-import { DemonPageLoader } from '../components/common/DemonPageLoader';
-import { useNavigationLoading } from '../context/NavigationLoadingContext';
-import { ADS_ENABLED } from '../config/adsConfig';
+import { AnimeDetailsSkeleton } from '../components/ui/Skeleton';
 import { AdsterraBanner300x250, AdsterraNativeBanner, AdsterraSmartlinkButton } from '../components/ads/adsterra';
 
 export const AnimeDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { isInWatchlist, toggleWatchlist } = useWatchlist();
   const { getDisplayTitle } = usePreferences();
-  const { triggerLoading, dismissLoading } = useNavigationLoading();
-  const [activeTab, setActiveTab] = useState<'episodes' | 'seasons' | 'characters' | 'overview' | 'related'>('episodes');
+
+  const initialCached = (location.state as any)?.anime || api.getCachedAnimeSummary(id);
+
+  const [activeTab, setActiveTab] = useState<'episodes' | 'seasons' | 'characters' | 'overview' | 'related'>(
+    initialCached?.status === 'NOT_YET_RELEASED' ? 'overview' : 'episodes'
+  );
   const [copied, setCopied] = useState(false);
-  const [anime, setAnime] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [anime, setAnime] = useState<any>(initialCached || null);
+  const [isDetailsLoading, setIsDetailsLoading] = useState(true);
   const [errorType, setErrorType] = useState<'NOT_FOUND' | 'NETWORK_ERROR' | null>(null);
   const [epSearch, setEpSearch] = useState('');
   const [selectedRange, setSelectedRange] = useState(0);
 
-  const fetchAnime = () => {
+  const fetchAnime = useCallback((isMounted?: () => boolean) => {
     if (!id) return;
-    setIsLoading(true);
+    const preloaded = (location.state as any)?.anime || api.getCachedAnimeSummary(id);
+    if (preloaded && (!anime || String(anime.id) !== String(id))) {
+      setAnime(preloaded);
+    }
+
+    setIsDetailsLoading(true);
     setErrorType(null);
     api
       .getAnimeDetails(id)
       .then(res => {
+        if (isMounted && !isMounted()) return;
         if (res) {
           setAnime(res);
           setErrorType(null);
-        } else {
+          if (res.status === 'NOT_YET_RELEASED' && (!res.episodesList || res.episodesList.length === 0)) {
+            setActiveTab('overview');
+          }
+        } else if (!preloaded) {
           setAnime(null);
           setErrorType('NOT_FOUND');
         }
       })
       .catch(err => {
+        if (isMounted && !isMounted()) return;
         console.error('Failed to load anime details:', err);
-        setAnime(null);
-        setErrorType('NETWORK_ERROR');
+        if (!preloaded) {
+          setAnime(null);
+          setErrorType('NETWORK_ERROR');
+        }
       })
       .finally(() => {
-        setIsLoading(false);
-        dismissLoading();
+        if (isMounted && !isMounted()) return;
+        setIsDetailsLoading(false);
       });
-  };
-
-  useEffect(() => {
-    fetchAnime();
   }, [id]);
 
-  if (isLoading) {
-    return (
-      <DemonPageLoader
-        fullScreen={true}
-        message="Summoning Anime Archives..."
-        subMessage="Consulting eternal AniList chronicles in Ultra HD..."
-        destination={`/anime/${id}`}
-      />
-    );
+  useEffect(() => {
+    let active = true;
+    const preloaded = (location.state as any)?.anime || api.getCachedAnimeSummary(id);
+    setAnime(preloaded || null);
+    setActiveTab(preloaded?.status === 'NOT_YET_RELEASED' ? 'overview' : 'episodes');
+    setSelectedRange(0);
+    setEpSearch('');
+    fetchAnime(() => active);
+    return () => {
+      active = false;
+    };
+  }, [id, fetchAnime]);
+
+  // Show localized matching layout skeleton only when no summary metadata exists yet
+  if (!anime && isDetailsLoading) {
+    return <AnimeDetailsSkeleton />;
   }
 
-  if (errorType === 'NETWORK_ERROR') {
+  if (!anime && errorType === 'NETWORK_ERROR') {
     return (
       <div className="pt-32 pb-20">
         <EmptyState
@@ -91,7 +108,7 @@ export const AnimeDetailsPage: React.FC = () => {
           title="Connection Temporarily Unavailable"
           description="Unable to load anime information. Please check your network connection and retry."
           actionText="Retry Connection"
-          onAction={fetchAnime}
+          onAction={() => fetchAnime()}
         />
       </div>
     );
@@ -200,13 +217,10 @@ export const AnimeDetailsPage: React.FC = () => {
                   size="lg"
                   fullWidth
                   icon={<Play className="w-5 h-5 fill-white" />}
+                  onMouseEnter={() => api.prefetchStream(anime.id || anime.anilistId, 1, 'sub')}
                   onClick={() => {
-                    const displayTitle = getDisplayTitle(anime.title);
-                    triggerLoading(
-                      `Summoning ${displayTitle}...`,
-                      'Entering DevilMotion Streaming Chamber in Ultra HD...'
-                    );
-                    navigate(`/watch/${anime.id || anime.anilistId}?ep=1`);
+                    api.primeAnimeSummary(anime);
+                    navigate(`/watch/${anime.id || anime.anilistId}?ep=1`, { state: { anime } });
                   }}
                   className="glow-red"
                 >
@@ -373,7 +387,9 @@ export const AnimeDetailsPage: React.FC = () => {
               activeTab === 'episodes' ? 'text-white' : 'text-[#9E9EB2] hover:text-white'
             }`}
           >
-            Episodes ({allEpisodes.length || anime.episodes || 12})
+            {anime.status === 'NOT_YET_RELEASED'
+              ? 'Episodes (TBA)'
+              : `Episodes (${allEpisodes.length || anime.episodes || '…'})`}
             {activeTab === 'episodes' && (
               <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#F01428] shadow-[0_0_8px_#F01428]" />
             )}
@@ -475,9 +491,21 @@ export const AnimeDetailsPage: React.FC = () => {
                 </div>
               )}
 
-              {displayedEpisodes.length === 0 ? (
+              {isDetailsLoading && allEpisodes.length === 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 animate-pulse">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <div key={idx} className="h-24 rounded-xl bg-[#13131B] border border-white/[0.06]" />
+                  ))}
+                </div>
+              ) : displayedEpisodes.length === 0 ? (
                 <div className="text-center py-12 text-[#9E9EB2]">
-                  <p>No episodes matching "{epSearch}"</p>
+                  <p>
+                    {anime.status === 'NOT_YET_RELEASED'
+                      ? 'This anime has not yet aired. Episodes will appear once broadcast begins.'
+                      : epSearch.trim()
+                      ? `No episodes matching "${epSearch}"`
+                      : 'Episode metadata is currently unavailable.'}
+                  </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

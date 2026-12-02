@@ -38,13 +38,11 @@ const STATUSES = [
   { label: 'Upcoming', value: 'NOT_YET_RELEASED' },
 ];
 
-const RATED_OPTIONS = [
-  { label: 'All', value: 'ALL' },
-  { label: 'G - All Ages', value: 'G' },
-  { label: 'PG - Children', value: 'PG' },
-  { label: 'PG-13 - Teens 13+', value: 'PG-13' },
-  { label: 'R - 17+ (Violence)', value: 'R' },
-  { label: 'R+ - Mild Nudity', value: 'R+' },
+const COUNTRY_OPTIONS = [
+  { label: 'All Origins', value: 'ALL' },
+  { label: 'Japan (Anime)', value: 'JP' },
+  { label: 'China (Donghua)', value: 'CN' },
+  { label: 'South Korea (Aeni)', value: 'KR' },
 ];
 
 const SCORE_OPTIONS = [
@@ -92,7 +90,7 @@ interface FilterState {
   genres: string[];
   format: string;
   status: string;
-  rated: string;
+  country: string;
   minScore: string;
   season: string;
   language: string;
@@ -117,7 +115,7 @@ function parseParams(sp: URLSearchParams): FilterState {
     genres,
     format: sp.get('format') || sp.get('type') || 'ALL',
     status: sp.get('status') || 'ALL',
-    rated: sp.get('rated') || 'ALL',
+    country: sp.get('country') || 'ALL',
     minScore: sp.get('minScore') || sp.get('score') || 'ALL',
     season: sp.get('season') || 'ALL',
     language: sp.get('language') || 'ALL',
@@ -158,7 +156,7 @@ export const AnimeCatalogPage: React.FC = () => {
       if (next.genres.length > 0) sp.set('genres', next.genres.join(','));
       if (next.format !== 'ALL') sp.set('format', next.format);
       if (next.status !== 'ALL') sp.set('status', next.status);
-      if (next.rated !== 'ALL') sp.set('rated', next.rated);
+      if (next.country !== 'ALL') sp.set('country', next.country);
       if (next.minScore !== 'ALL') sp.set('minScore', next.minScore);
       if (next.season !== 'ALL') sp.set('season', next.season);
       if (next.language !== 'ALL') sp.set('language', next.language);
@@ -187,6 +185,7 @@ export const AnimeCatalogPage: React.FC = () => {
         genres: applied.genres.length > 0 ? applied.genres : undefined,
         format: applied.format !== 'ALL' ? applied.format : undefined,
         status: applied.status !== 'ALL' ? applied.status : undefined,
+        country: applied.country !== 'ALL' ? applied.country : undefined,
         minScore: scoreVal,
         startYear: startYr,
         endYear: endYr,
@@ -229,7 +228,7 @@ export const AnimeCatalogPage: React.FC = () => {
       genres: [],
       format: 'ALL',
       status: 'ALL',
-      rated: 'ALL',
+      country: 'ALL',
       minScore: 'ALL',
       season: 'ALL',
       language: 'ALL',
@@ -287,6 +286,7 @@ export const AnimeCatalogPage: React.FC = () => {
         genres: applied.genres.length > 0 ? applied.genres : undefined,
         format: applied.format !== 'ALL' ? applied.format : undefined,
         status: applied.status !== 'ALL' ? applied.status : undefined,
+        country: applied.country !== 'ALL' ? applied.country : undefined,
         minScore: scoreVal,
         startYear: startYr,
         endYear: endYr,
@@ -328,7 +328,7 @@ export const AnimeCatalogPage: React.FC = () => {
   if (applied.q) activeChips.push({ id: 'q', label: `Search: "${applied.q}"`, onRemove: () => removeAppliedFilter('q') });
   if (applied.format !== 'ALL') activeChips.push({ id: 'format', label: `Type: ${applied.format}`, onRemove: () => removeAppliedFilter('format') });
   if (applied.status !== 'ALL') activeChips.push({ id: 'status', label: `Status: ${applied.status.replace(/_/g, ' ')}`, onRemove: () => removeAppliedFilter('status') });
-  if (applied.rated !== 'ALL') activeChips.push({ id: 'rated', label: `Rated: ${applied.rated}`, onRemove: () => removeAppliedFilter('rated') });
+  if (applied.country !== 'ALL') activeChips.push({ id: 'country', label: `Origin: ${applied.country}`, onRemove: () => removeAppliedFilter('country') });
   if (applied.minScore !== 'ALL') activeChips.push({ id: 'minScore', label: `Score: ${applied.minScore}+`, onRemove: () => removeAppliedFilter('minScore') });
   if (applied.season !== 'ALL') activeChips.push({ id: 'season', label: `Season: ${applied.season}`, onRemove: () => removeAppliedFilter('season') });
   if (applied.language !== 'ALL') activeChips.push({ id: 'language', label: `Lang: ${applied.language}`, onRemove: () => removeAppliedFilter('language') });
@@ -387,15 +387,15 @@ export const AnimeCatalogPage: React.FC = () => {
         </select>
       </div>
 
-      {/* Rated */}
+      {/* Origin */}
       <div>
-        <label className="block text-[11px] font-bold text-[#9E9EB2] mb-1 uppercase tracking-wider">Rated</label>
+        <label className="block text-[11px] font-bold text-[#9E9EB2] mb-1 uppercase tracking-wider">Origin</label>
         <select
-          value={draft.rated}
-          onChange={e => setDraft(prev => ({ ...prev, rated: e.target.value }))}
+          value={draft.country}
+          onChange={e => setDraft(prev => ({ ...prev, country: e.target.value }))}
           className="w-full py-2 px-3 bg-[#1A1A25] rounded-xl text-xs sm:text-sm text-white border border-white/10 focus:outline-none focus:border-[#F01428] cursor-pointer"
         >
-          {RATED_OPTIONS.map(r => (
+          {COUNTRY_OPTIONS.map(r => (
             <option key={r.value} value={r.value}>{r.label}</option>
           ))}
         </select>

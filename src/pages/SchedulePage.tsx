@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Calendar, Clock, Play, Loader2, ChevronLeft, ChevronRight, RotateCcw, Radio } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Calendar, Clock, Play, ChevronLeft, ChevronRight, Radio, Home } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../services/api';
 import { getScheduleDays } from '../constants/animeConstants';
+import { usePreferences } from '../context/PreferencesContext';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { AdsterraNativeBanner, AdsterraSmartlinkButton } from '../components/ads/adsterra';
@@ -13,6 +14,8 @@ export const SchedulePage: React.FC = () => {
   const [selectedDay, setSelectedDay] = useState(todayIndex);
   const [liveSchedules, setLiveSchedules] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const { getDisplayTitle } = usePreferences();
 
   const userTimezone = useMemo(() => {
     try {
@@ -22,30 +25,36 @@ export const SchedulePage: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
+  const fetchSchedule = useCallback((isMounted?: () => boolean) => {
     setIsLoading(true);
+    setLoadError(false);
 
     api
       .getSchedule()
       .then(data => {
-        if (!active) return;
+        if (isMounted && !isMounted()) return;
         if (data && data.length > 0) {
           setLiveSchedules(data);
         }
       })
       .catch(err => {
-        if (!active) return;
+        if (isMounted && !isMounted()) return;
         console.error('Failed to load live schedule:', err);
+        setLoadError(true);
       })
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (isMounted && !isMounted()) return;
+        setIsLoading(false);
       });
+  }, []);
 
+  useEffect(() => {
+    let active = true;
+    fetchSchedule(() => active);
     return () => {
       active = false;
     };
-  }, []);
+  }, [fetchSchedule]);
 
   // Filter and deduplicate anime for selected day
   const displayList = useMemo(() => {
@@ -117,8 +126,17 @@ export const SchedulePage: React.FC = () => {
   const selectedDayMeta = scheduleDays.find(d => d.dayIndex === selectedDay);
 
   return (
-    <div className="pt-24 sm:pt-28 pb-16 min-h-screen">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="pt-20 sm:pt-24 pb-16 min-h-screen">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Breadcrumb */}
+        <nav className="flex items-center gap-2 text-xs text-[#9E9EB2] mb-4">
+          <Link to="/" className="hover:text-white inline-flex items-center gap-1 transition-colors">
+            <Home className="w-3.5 h-3.5 text-[#F01428]" /> Home
+          </Link>
+          <span>•</span>
+          <span className="text-white font-semibold">Release Schedule</span>
+        </nav>
+
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 pb-6 border-b border-white/[0.08]">
           <div>
@@ -225,10 +243,19 @@ export const SchedulePage: React.FC = () => {
 
         {/* Airing Anime List */}
         {isLoading ? (
-          <div className="py-20 flex flex-col items-center justify-center text-center">
-            <Loader2 className="w-8 h-8 text-[#F01428] animate-spin mb-3" />
-            <p className="text-xs text-[#9E9EB2]">Loading broadcasting schedule...</p>
+          <div className="space-y-3 animate-pulse">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="h-24 rounded-2xl bg-[#121218] border border-white/[0.06]" />
+            ))}
           </div>
+        ) : loadError && displayList.length === 0 ? (
+          <EmptyState
+            icon="alert"
+            title="Could Not Load Schedule"
+            description="Connection timed out while fetching weekly release times."
+            actionText="Retry"
+            onAction={() => fetchSchedule()}
+          />
         ) : displayList.length === 0 ? (
           <EmptyState
             icon="film"
@@ -283,7 +310,7 @@ export const SchedulePage: React.FC = () => {
                       to={`/anime/${anime.id}`}
                       className="text-base sm:text-lg font-bold text-white group-hover:text-[#F01428] transition-colors font-heading block"
                     >
-                      {anime.title.english || anime.title.romaji}
+                      {getDisplayTitle(anime.title)}
                     </Link>
 
                     <p className="text-xs text-[#9E9EB2] line-clamp-1 max-w-xl">

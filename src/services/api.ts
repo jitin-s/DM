@@ -23,19 +23,46 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
   }
 }
 
-// High-Performance In-Memory Client Cache & Request Deduplication
+// High-Performance In-Memory Client Cache, Summary Store & Request Deduplication
 const inFlightRequests = new Map<string, Promise<any>>();
 const clientCache = new Map<string, { data: any; expiresAt: number }>();
+const animeSummaryCache = new Map<string, AnimeItem>();
+const routeChunkPrefetched = new Set<string>();
 
-async function cachedFetchJson<T>(url: string, ttlSeconds = 60): Promise<T> {
+function primeAnimeItem(item: any) {
+  if (!item || typeof item !== 'object') return;
+  if (item.id && item.title) {
+    animeSummaryCache.set(String(item.id), item);
+  }
+  if (item.anilistId && item.title) {
+    animeSummaryCache.set(String(item.anilistId), item);
+  }
+}
+
+function primeFromPayload(payload: any) {
+  if (!payload || typeof payload !== 'object') return;
+  if (Array.isArray(payload.items)) {
+    payload.items.forEach(primeAnimeItem);
+  }
+  if (payload.anime) {
+    primeAnimeItem(payload.anime);
+  }
+  if (Array.isArray(payload.schedules)) {
+    payload.schedules.forEach((s: any) => s?.anime && primeAnimeItem(s.anime));
+  }
+}
+
+async function cachedFetchJson<T>(url: string, ttlSeconds = 60, bypassCache = false): Promise<T> {
   const now = Date.now();
-  const cached = clientCache.get(url);
-  if (cached && now < cached.expiresAt) {
-    return cached.data;
+  if (!bypassCache) {
+    const cached = clientCache.get(url);
+    if (cached && now < cached.expiresAt) {
+      return cached.data;
+    }
   }
 
   // Deduplicate simultaneous identical requests
-  if (inFlightRequests.has(url)) {
+  if (!bypassCache && inFlightRequests.has(url)) {
     return inFlightRequests.get(url) as Promise<T>;
   }
 
@@ -44,14 +71,21 @@ async function cachedFetchJson<T>(url: string, ttlSeconds = 60): Promise<T> {
       const res = await fetchWithTimeout(url);
       if (!res.ok) throw new Error(`HTTP error ${res.status}`);
       const data = await res.json();
-      clientCache.set(url, { data, expiresAt: Date.now() + ttlSeconds * 1000 });
+      primeFromPayload(data);
+      // Do not cache failed/unavailable stream responses
+      const isFailedStream = data?.stream && !data.stream.available && !data.stream.embedUrl;
+      if (!isFailedStream) {
+        clientCache.set(url, { data, expiresAt: Date.now() + ttlSeconds * 1000 });
+      }
       return data;
     } finally {
       inFlightRequests.delete(url);
     }
   })();
 
-  inFlightRequests.set(url, promise);
+  if (!bypassCache) {
+    inFlightRequests.set(url, promise);
+  }
   return promise;
 }
 
@@ -227,6 +261,7 @@ export const api = {
     genres?: string[];
     format?: string;
     status?: string;
+    country?: string;
     year?: number;
     startYear?: number;
     endYear?: number;
@@ -245,6 +280,7 @@ export const api = {
       if (params.genres && params.genres.length > 0) queryParams.set('genres', params.genres.join(','));
       if (params.format) queryParams.set('format', params.format);
       if (params.status) queryParams.set('status', params.status);
+      if (params.country) queryParams.set('country', params.country);
       if (params.year) queryParams.set('year', params.year.toString());
       if (params.startYear) queryParams.set('startYear', params.startYear.toString());
       if (params.endYear) queryParams.set('endYear', params.endYear.toString());
@@ -358,14 +394,19 @@ export const api = {
     episodeNumber: number,
     audio: 'sub' | 'dub' | 'hindi' = 'sub',
     server?: string,
-    time?: number
+    time?: number,
+    forceRefresh = false
   ) {
     try {
       const query = new URLSearchParams({ audio });
       if (server) query.set('server', server);
       if (time && time > 0) query.set('time', Math.floor(time).toString());
 
-      return await cachedFetchJson<any>(`${API_BASE}/stream/${animeId}/${episodeNumber}?${query.toString()}`, 120);
+      return await cachedFetchJson<any>(
+        `${API_BASE}/stream/${animeId}/${episodeNumber}?${query.toString()}`,
+        45,
+        forceRefresh
+      );
     } catch (err: any) {
       const isHindi = audio === 'hindi';
       const anilistId = parseInt(animeId, 10) || 16498;
@@ -538,14 +579,36 @@ export const api = {
     return await res.json();
   },
 
-  // --- High-Speed Prefetching for Instant Navigation & Zero Click Latency ---
+  // --- High-Speed Prefetching & Summary Store for Zero-Latency UI ---
+  getCachedAnimeSummary(id?: string): AnimeItem | null {
+    if (!id) return null;
+    return animeSummaryCache.get(String(id)) || null;
+  },
+
+  primeAnimeSummary(anime?: AnimeItem | null): void {
+    if (anime) primeAnimeItem(anime);
+  },
+
+  preloadRouteChunk(routeKey: 'details' | 'watch' | 'filter' | 'movies' | 'schedule' | 'genres'): void {
+    if (routeChunkPrefetched.has(routeKey)) return;
+    routeChunkPrefetched.add(routeKey);
+    if (routeKey === 'details') import('../pages/AnimeDetailsPage').catch(() => {});
+    else if (routeKey === 'watch') import('../pages/WatchPage').catch(() => {});
+    else if (routeKey === 'filter') import('../pages/AnimeCatalogPage').catch(() => {});
+    else if (routeKey === 'movies') import('../pages/MoviesPage').catch(() => {});
+    else if (routeKey === 'schedule') import('../pages/SchedulePage').catch(() => {});
+    else if (routeKey === 'genres') import('../pages/GenresPage').catch(() => {});
+  },
+
   prefetchAnimeDetails(id: string | number): void {
     if (!id) return;
+    this.preloadRouteChunk('details');
     this.getAnimeDetails(String(id)).catch(() => {});
   },
 
   prefetchStream(animeId: string | number, episodeNumber = 1, audio: 'sub' | 'dub' | 'hindi' = 'sub'): void {
     if (!animeId) return;
+    this.preloadRouteChunk('watch');
     this.getStream(String(animeId), episodeNumber, audio).catch(() => {});
   },
 };

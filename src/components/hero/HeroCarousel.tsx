@@ -17,7 +17,7 @@ import {
 import { AnimeItem } from '../../types/anime';
 import { useWatchlist } from '../../context/WatchlistContext';
 import { usePreferences } from '../../context/PreferencesContext';
-import { useNavigationLoading } from '../../context/NavigationLoadingContext';
+import { api } from '../../services/api';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { HeroSkeleton } from '../ui/Skeleton';
@@ -33,7 +33,6 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({ items }) => {
   const touchStartX = useRef<number | null>(null);
   const { isInWatchlist, toggleWatchlist } = useWatchlist();
   const { getDisplayTitle } = usePreferences();
-  const { triggerLoading } = useNavigationLoading();
   const navigate = useNavigate();
 
   // Auto-advance carousel
@@ -185,9 +184,10 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({ items }) => {
                   variant="primary"
                   size="lg"
                   icon={<Play className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />}
+                  onMouseEnter={() => api.prefetchStream(current.id, 1, 'sub')}
                   onClick={() => {
-                    triggerLoading(`Summoning ${displayTitle}...`, 'Opening high-speed streaming chamber...');
-                    navigate(`/watch/${current.id}`);
+                    api.primeAnimeSummary(current);
+                    navigate(`/watch/${current.id}`, { state: { anime: current } });
                   }}
                   className="glow-red"
                 >
@@ -199,8 +199,8 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({ items }) => {
                   size="lg"
                   icon={<Info className="w-4 h-4 sm:w-5 sm:h-5" />}
                   onClick={() => {
-                    triggerLoading(`Opening ${displayTitle}...`, 'Loading upcoming series details...');
-                    navigate(`/anime/${current.id}`);
+                    api.primeAnimeSummary(current);
+                    navigate(`/anime/${current.id}`, { state: { anime: current } });
                   }}
                   className="glow-red"
                 >
@@ -210,9 +210,9 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({ items }) => {
 
               <Link
                 to={`/anime/${current.id}`}
-                onClick={() => {
-                  triggerLoading(`Opening ${displayTitle}...`, 'Loading anime archives...');
-                }}
+                state={{ anime: current }}
+                onMouseEnter={() => api.prefetchAnimeDetails(current.id)}
+                onClick={() => api.primeAnimeSummary(current)}
               >
                 <Button
                   variant="secondary"

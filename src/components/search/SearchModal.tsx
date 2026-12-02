@@ -170,7 +170,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
   const handleSelectAnime = (anime: AnimeItem) => {
     const primaryTitle = getDisplayTitle(anime.title, 'Anime');
     saveRecent(primaryTitle);
-    navigate(`/anime/${anime.id}`);
+    api.primeAnimeSummary(anime);
+    navigate(`/anime/${anime.id}`, { state: { anime } });
     onClose();
   };
 

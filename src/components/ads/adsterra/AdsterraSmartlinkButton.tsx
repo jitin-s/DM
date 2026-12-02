@@ -25,13 +25,13 @@ export const AdsterraSmartlinkButton: React.FC<AdsterraSmartlinkButtonProps> = (
         href={ADSTERRA_SMARTLINK}
         target="_blank"
         rel="noopener noreferrer"
-        className={`items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-lg border border-amber-500/40 bg-gradient-to-r from-amber-500/20 via-[#F01428]/25 to-amber-500/20 text-amber-300 hover:text-white hover:border-amber-400 hover:shadow-[0_0_15px_rgba(245,158,11,0.4)] transition-all duration-200 active:scale-95 group ${className || 'inline-flex'}`}
+        className={`h-9 items-center justify-center gap-1.5 px-3 text-xs font-bold leading-none whitespace-nowrap rounded-lg border border-amber-500/40 bg-gradient-to-r from-amber-500/20 via-[#F01428]/25 to-amber-500/20 text-amber-300 hover:text-white hover:border-amber-400 hover:shadow-[0_0_15px_rgba(245,158,11,0.35)] transition-all duration-150 active:scale-95 shrink-0 group ${className || 'inline-flex'}`}
         title="Access DevilMotion VIP Ultra Stream (Sponsored)"
       >
-        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
-        <Crown className="w-3.5 h-3.5 text-amber-400 group-hover:rotate-12 transition-transform" />
-        <span>{label || 'VIP 4K'}</span>
-        <ExternalLink className="w-3 h-3 text-amber-400/80" />
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_#f59e0b] shrink-0" />
+        <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0 transition-transform duration-150 group-hover:scale-110" />
+        <span className="leading-none">{label || 'VIP 4K'}</span>
+        <ExternalLink className="w-3 h-3 text-amber-400/80 shrink-0" />
       </a>
     );
   }

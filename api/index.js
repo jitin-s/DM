@@ -1209,6 +1209,7 @@ var AniListService = class {
       genres,
       format,
       status,
+      countryOfOrigin,
       year,
       startYear,
       endYear,
@@ -1243,6 +1244,7 @@ var AniListService = class {
         $tag_in: [String],
         $format: MediaFormat,
         $status: MediaStatus,
+        $countryOfOrigin: CountryCode,
         $seasonYear: Int,
         $season: MediaSeason,
         $averageScore_greater: Int,
@@ -1262,6 +1264,7 @@ var AniListService = class {
             tag_in: $tag_in,
             format: $format,
             status: $status,
+            countryOfOrigin: $countryOfOrigin,
             seasonYear: $seasonYear,
             season: $season,
             averageScore_greater: $averageScore_greater,
@@ -1285,6 +1288,7 @@ var AniListService = class {
     if (tagList.length > 0) variables.tag_in = tagList;
     if (format && format !== "ALL") variables.format = format;
     if (status && status !== "ALL") variables.status = status;
+    if (countryOfOrigin && countryOfOrigin !== "ALL") variables.countryOfOrigin = countryOfOrigin;
     if (year && !isNaN(year)) variables.seasonYear = year;
     if (season && season !== "ALL") variables.season = season;
     if (minScore && !isNaN(minScore) && minScore > 0) {
@@ -2414,6 +2418,7 @@ animeRouter.get("/search", searchRateLimiter, cacheResponse(120), async (req, re
     const genres = genresRaw ? genresRaw.split(",").map((g) => g.trim()).filter(Boolean) : void 0;
     const format = req.query.format ? sanitizeString(req.query.format, 20) : void 0;
     const status = req.query.status ? sanitizeString(req.query.status, 30) : void 0;
+    const country = req.query.country ? sanitizeString(req.query.country, 10) : void 0;
     const year = req.query.year ? sanitizeNumber(req.query.year, 1960, 2030, void 0) : void 0;
     const startYear = req.query.startYear ? sanitizeNumber(req.query.startYear, 1960, 2030, void 0) : void 0;
     const endYear = req.query.endYear ? sanitizeNumber(req.query.endYear, 1960, 2030, void 0) : void 0;
@@ -2431,6 +2436,7 @@ animeRouter.get("/search", searchRateLimiter, cacheResponse(120), async (req, re
       genres,
       format,
       status,
+      countryOfOrigin: country,
       year,
       startYear,
       endYear,

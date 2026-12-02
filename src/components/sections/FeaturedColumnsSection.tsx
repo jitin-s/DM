@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, Star, Captions, Mic, Radio, TrendingUp, Heart, CheckCircle2 } from 'lucide-react';
 import { AnimeItem } from '../../types/anime';
 import { usePreferences } from '../../context/PreferencesContext';
-import { useNavigationLoading } from '../../context/NavigationLoadingContext';
 import { api } from '../../services/api';
 
 interface ColumnConfig {
@@ -35,7 +34,6 @@ const FeaturedColumnsComponent: React.FC<FeaturedColumnsSectionProps> = ({
   loading,
 }) => {
   const { getDisplayTitle } = usePreferences();
-  const { triggerLoading } = useNavigationLoading();
 
   const columns: ColumnConfig[] = [
     {
@@ -105,10 +103,9 @@ const FeaturedColumnsComponent: React.FC<FeaturedColumnsSectionProps> = ({
                           <Link
                             key={anime.id}
                             to={`/anime/${anime.id}`}
+                            state={{ anime }}
                             onMouseEnter={() => api.prefetchAnimeDetails(anime.id)}
-                            onClick={() =>
-                              triggerLoading(`Opening ${title}...`, 'Loading DevilMotion archives...')
-                            }
+                            onClick={() => api.primeAnimeSummary(anime)}
                             className="flex items-center gap-3 group p-1.5 -mx-1.5 rounded-xl hover:bg-white/[0.04] transition-colors"
                           >
                             <img

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { WatchlistProvider } from './context/WatchlistContext';
 import { PreferencesProvider } from './context/PreferencesContext';
@@ -7,7 +7,12 @@ import { Layout } from './components/layout/Layout';
 import { ScrollToTop } from './components/common/ScrollToTop';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { EmptyState } from './components/ui/EmptyState';
-import { DemonPageLoader } from './components/common/DemonPageLoader';
+import {
+  AnimeDetailsSkeleton,
+  WatchPageSkeleton,
+  CatalogPageSkeleton,
+} from './components/ui/Skeleton';
+import { api } from './services/api';
 import { Analytics } from '@vercel/analytics/react';
 import { SpeedInsights } from '@vercel/speed-insights/react';
 
@@ -23,9 +28,7 @@ const SearchPage = lazy(() => import('./pages/SearchPage').then(m => ({ default:
 const WatchlistPage = lazy(() => import('./pages/WatchlistPage').then(m => ({ default: m.WatchlistPage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then(m => ({ default: m.AdminPage })));
 
-const PageLoadingFallback: React.FC = () => (
-  <DemonPageLoader fullScreen={true} />
-);
+const PageLoadingFallback: React.FC = () => <CatalogPageSkeleton />;
 
 const NotFoundPage: React.FC = () => (
   <div className="pt-32 pb-20">
@@ -40,6 +43,16 @@ const NotFoundPage: React.FC = () => (
 );
 
 export const App: React.FC = () => {
+  // Preload frequently navigated route chunks cleanly on idle for instant clicks
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      api.preloadRouteChunk('details');
+      api.preloadRouteChunk('watch');
+      api.preloadRouteChunk('filter');
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
     <ErrorBoundary>
       <PreferencesProvider>
@@ -76,7 +89,7 @@ export const App: React.FC = () => {
               <Route
                 path="anime/:id"
                 element={
-                  <Suspense fallback={<PageLoadingFallback />}>
+                  <Suspense fallback={<AnimeDetailsSkeleton />}>
                     <AnimeDetailsPage />
                   </Suspense>
                 }
@@ -84,7 +97,7 @@ export const App: React.FC = () => {
               <Route
                 path="watch/:id"
                 element={
-                  <Suspense fallback={<PageLoadingFallback />}>
+                  <Suspense fallback={<WatchPageSkeleton />}>
                     <WatchPage />
                   </Suspense>
                 }

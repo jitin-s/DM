@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { Trophy, Star, Captions, Mic } from 'lucide-react';
 import { AnimeItem } from '../../types/anime';
 import { usePreferences } from '../../context/PreferencesContext';
-import { useNavigationLoading } from '../../context/NavigationLoadingContext';
 import { api } from '../../services/api';
 
 type Top10Tab = 'trending' | 'airing' | 'movies' | 'completed' | 'upcoming';
@@ -33,7 +32,6 @@ const Top10SidebarWidgetComponent: React.FC<Top10SidebarWidgetProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<Top10Tab>('trending');
   const { getDisplayTitle } = usePreferences();
-  const { triggerLoading } = useNavigationLoading();
 
   const sourceMap: Record<Top10Tab, AnimeItem[]> = {
     trending,
@@ -99,8 +97,9 @@ const Top10SidebarWidgetComponent: React.FC<Top10SidebarWidgetProps> = ({
                 <Link
                   key={anime.id}
                   to={`/anime/${anime.id}`}
+                  state={{ anime }}
                   onMouseEnter={() => api.prefetchAnimeDetails(anime.id)}
-                  onClick={() => triggerLoading(`Opening ${title}...`, 'Loading DevilMotion archives...')}
+                  onClick={() => api.primeAnimeSummary(anime)}
                   className="flex items-center gap-2.5 p-1.5 -mx-1.5 rounded-xl hover:bg-white/[0.04] transition-colors group"
                 >
                   {/* Rank Indicator */}

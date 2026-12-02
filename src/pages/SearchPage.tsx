@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Search, X, Flame } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Search, X, Flame, Home, Loader2, SlidersHorizontal } from 'lucide-react';
 import { api } from '../services/api';
 import { AnimeItem } from '../types/anime';
 import { AnimeCard } from '../components/cards/AnimeCard';
 import { CardSkeleton } from '../components/ui/Skeleton';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Button } from '../components/ui/Button';
 import { AdsterraNativeBanner, AdsterraSmartlinkButton } from '../components/ads/adsterra';
 
 const POPULAR_SEARCH_TAGS = [
@@ -26,10 +27,13 @@ export const SearchPage: React.FC = () => {
   const [results, setResults] = useState<AnimeItem[]>([]);
   const [popularRecs, setPopularRecs] = useState<AnimeItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasNextPage, setHasNextPage] = useState(false);
 
   // Load recommendations when search page opens
   useEffect(() => {
-    api.getPopular(1, 6).then(items => {
+    api.getPopular(1, 12).then(items => {
       setPopularRecs(items || []);
     });
   }, []);
@@ -38,29 +42,63 @@ export const SearchPage: React.FC = () => {
   useEffect(() => {
     const q = searchParams.get('q') || '';
     setQuery(q);
+    setPage(1);
 
     if (!q.trim()) {
       setResults([]);
+      setHasNextPage(false);
       setIsLoading(false);
       return;
     }
 
+    let active = true;
     setIsLoading(true);
     const timer = setTimeout(() => {
       api
-        .searchAnime({ q: q.trim(), perPage: 24 })
+        .searchAnime({ q: q.trim(), page: 1, perPage: 24 })
         .then(res => {
+          if (!active) return;
           setResults(res.items || []);
+          setHasNextPage(Boolean(res.hasNextPage));
         })
         .catch(err => {
+          if (!active) return;
           console.error('Search error:', err);
           setResults([]);
+          setHasNextPage(false);
         })
-        .finally(() => setIsLoading(false));
-    }, 250);
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
+    }, 220);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [searchParams]);
+
+  const handleLoadMore = () => {
+    const activeQ = searchParams.get('q') || '';
+    if (!activeQ.trim() || isLoadingMore || !hasNextPage) return;
+    setIsLoadingMore(true);
+    const nextPage = page + 1;
+    api
+      .searchAnime({ q: activeQ.trim(), page: nextPage, perPage: 24 })
+      .then(res => {
+        if (res.items && res.items.length > 0) {
+          setResults(prev => {
+            const seen = new Set(prev.map(i => i.id));
+            return [...prev, ...res.items.filter(i => !seen.has(i.id))];
+          });
+          setPage(nextPage);
+          setHasNextPage(Boolean(res.hasNextPage));
+        } else {
+          setHasNextPage(false);
+        }
+      })
+      .finally(() => setIsLoadingMore(false));
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,8 +123,23 @@ export const SearchPage: React.FC = () => {
   const activeQuery = searchParams.get('q') || '';
 
   return (
-    <div className="pt-24 sm:pt-28 pb-16 min-h-screen">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="pt-20 sm:pt-24 pb-16 min-h-screen">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+        <nav className="flex items-center justify-between gap-2 text-xs text-[#9E9EB2] mb-5">
+          <div className="flex items-center gap-2">
+            <Link to="/" className="hover:text-white inline-flex items-center gap-1 transition-colors">
+              <Home className="w-3.5 h-3.5 text-[#F01428]" /> Home
+            </Link>
+            <span>•</span>
+            <span className="text-white font-semibold">Search</span>
+          </div>
+          <Link
+            to={`/filter${activeQuery ? `?q=${encodeURIComponent(activeQuery)}` : ''}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1A1A25] hover:bg-[#F01428] text-white font-bold border border-white/10 transition-colors"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" /> Open Advanced Filter
+          </Link>
+        </nav>
         {/* Search Input Box */}
         <div className="max-w-3xl mx-auto mb-10">
           <form onSubmit={handleSearchSubmit} className="relative">
@@ -163,11 +216,32 @@ export const SearchPage: React.FC = () => {
             actionLink="/anime"
           />
         ) : activeQuery.trim() && results.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 sm:gap-5">
-            {results.map(anime => (
-              <AnimeCard key={anime.id} anime={anime} />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 sm:gap-5">
+              {results.map(anime => (
+                <AnimeCard key={anime.id} anime={anime} />
+              ))}
+            </div>
+            {hasNextPage && (
+              <div className="mt-10 text-center">
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  disabled={isLoadingMore}
+                  onClick={handleLoadMore}
+                  className="min-w-[200px]"
+                >
+                  {isLoadingMore ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#F01428]" /> Loading More...
+                    </span>
+                  ) : (
+                    'Load More Results'
+                  )}
+                </Button>
+              </div>
+            )}
+          </>
         ) : null}
 
         {/* If no query yet, show Recommended Spotlight from real API */}

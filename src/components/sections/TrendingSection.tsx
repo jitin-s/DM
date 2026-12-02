@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { Flame, ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import { AnimeItem } from '../../types/anime';
 import { usePreferences } from '../../context/PreferencesContext';
-import { useNavigationLoading } from '../../context/NavigationLoadingContext';
 import { api } from '../../services/api';
 
 interface TrendingSectionProps {
@@ -14,7 +13,6 @@ interface TrendingSectionProps {
 const TrendingSectionComponent: React.FC<TrendingSectionProps> = ({ items, loading = false }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { getDisplayTitle } = usePreferences();
-  const { triggerLoading } = useNavigationLoading();
 
   const scroll = (direction: 'left' | 'right') => {
     if (scrollRef.current) {
@@ -88,10 +86,9 @@ const TrendingSectionComponent: React.FC<TrendingSectionProps> = ({ items, loadi
                   <Link
                     key={anime.id}
                     to={`/anime/${anime.id}`}
+                    state={{ anime }}
                     onMouseEnter={() => api.prefetchAnimeDetails(anime.id)}
-                    onClick={() =>
-                      triggerLoading(`Summoning ${title}...`, 'Loading DevilMotion archives...')
-                    }
+                    onClick={() => api.primeAnimeSummary(anime)}
                     className="group flex items-stretch w-[170px] sm:w-[205px] lg:w-[222px] shrink-0 snap-start rounded-xl overflow-hidden bg-[#12121A] border border-white/[0.06] hover:border-[#F01428]/70 transition-all duration-200 hover:-translate-y-1 shadow-md shadow-black/40"
                   >
                     {/* Left Rank + Vertical Title Spine */}

@@ -544,6 +544,7 @@ animeRouter.get('/search', searchRateLimiter, cacheResponse(120), async (req: Re
     const genres = genresRaw ? genresRaw.split(',').map(g => g.trim()).filter(Boolean) : undefined;
     const format = req.query.format ? sanitizeString(req.query.format, 20) : undefined;
     const status = req.query.status ? sanitizeString(req.query.status, 30) : undefined;
+    const country = req.query.country ? sanitizeString(req.query.country, 10) : undefined;
     const year = req.query.year ? sanitizeNumber(req.query.year, 1960, 2030, undefined as any) : undefined;
     const startYear = req.query.startYear ? sanitizeNumber(req.query.startYear, 1960, 2030, undefined as any) : undefined;
     const endYear = req.query.endYear ? sanitizeNumber(req.query.endYear, 1960, 2030, undefined as any) : undefined;
@@ -564,6 +565,7 @@ animeRouter.get('/search', searchRateLimiter, cacheResponse(120), async (req: Re
       genres,
       format,
       status,
+      countryOfOrigin: country,
       year,
       startYear,
       endYear,

@@ -4,7 +4,6 @@ import { Play, Bookmark, BookmarkCheck, Star, Captions, Mic } from 'lucide-react
 import { AnimeItem } from '../../types/anime';
 import { useWatchlist } from '../../context/WatchlistContext';
 import { usePreferences } from '../../context/PreferencesContext';
-import { useNavigationLoading } from '../../context/NavigationLoadingContext';
 import { api } from '../../services/api';
 
 interface AnimeCardProps {
@@ -22,7 +21,6 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
 }) => {
   const { isInWatchlist, toggleWatchlist } = useWatchlist();
   const { getDisplayTitle } = usePreferences();
-  const { triggerLoading } = useNavigationLoading();
   const navigate = useNavigate();
   const inWatchlist = isInWatchlist(anime.id);
   const [imgError, setImgError] = useState(false);
@@ -58,16 +56,21 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
   const handlePlayClick = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    triggerLoading(`Summoning ${displayTitle}...`, 'Opening high-speed streaming chamber...');
-    navigate(isPlayable ? `/watch/${anime.id}` : `/anime/${anime.id}`);
+    api.primeAnimeSummary(anime);
+    navigate(isPlayable ? `/watch/${anime.id}` : `/anime/${anime.id}`, { state: { anime } });
   };
 
   const handleCardClick = () => {
-    triggerLoading(`Opening ${displayTitle}...`, 'Loading DevilMotion archives...');
+    api.primeAnimeSummary(anime);
   };
 
   const handleMouseEnter = () => {
     api.prefetchAnimeDetails(anime.id);
+  };
+
+  const handleTouchStart = () => {
+    api.preloadRouteChunk('details');
+    api.primeAnimeSummary(anime);
   };
 
   return (
@@ -75,8 +78,10 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
       {/* Poster Image Container */}
       <Link
         to={`/anime/${anime.id}`}
+        state={{ anime }}
         onClick={handleCardClick}
         onMouseEnter={handleMouseEnter}
+        onTouchStart={handleTouchStart}
         className="relative block aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#14141D] border border-white/[0.08] group-hover:border-[#F01428]/80 shadow-md shadow-black/40 transition-all duration-200 group-hover:shadow-[0_8px_22px_rgba(240,20,40,0.28)] group-hover:-translate-y-1"
       >
         <img
@@ -218,8 +223,10 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
       <div className="pt-2 flex flex-col flex-grow">
         <Link
           to={`/anime/${anime.id}`}
+          state={{ anime }}
           onClick={handleCardClick}
           onMouseEnter={handleMouseEnter}
+          onTouchStart={handleTouchStart}
           className="text-xs sm:text-sm font-semibold text-[#F4F4F7] group-hover:text-[#F01428] transition-colors duration-150 line-clamp-1 leading-snug"
           title={displayTitle}
         >
