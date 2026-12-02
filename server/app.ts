@@ -9,6 +9,7 @@ import { streamRouter } from './routes/streamRoutes';
 import { userRouter } from './routes/userRoutes';
 import { adminRouter } from './routes/adminRoutes';
 import { ratingRouter } from './routes/ratingRoutes';
+import { RatingService } from './services/ratingService';
 import {
   securityHeaders,
   globalRateLimiter,
@@ -110,6 +111,7 @@ const mountApiRoutes = (prefix: string) => {
       version: '1.0.0',
       healthy: true,
       environment: process.env.VERCEL ? 'vercel-serverless' : 'node-server',
+      ratings: RatingService.getStatusFlags(),
     });
   });
 

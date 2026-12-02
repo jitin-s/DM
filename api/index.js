@@ -5229,11 +5229,14 @@ import net from "net";
 // server/services/supabaseService.ts
 import { createClient } from "@supabase/supabase-js";
 var adminClient = null;
+function cleanEnvValue(raw) {
+  return String(raw || "").trim().replace(/^['"]|['"]$/g, "").trim();
+}
 function getSupabaseUrl() {
-  return (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+  return cleanEnvValue(process.env.SUPABASE_URL) || cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL) || cleanEnvValue(process.env.VITE_SUPABASE_URL);
 }
 function getServiceRoleKey() {
-  return (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  return cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 var SupabaseService = class {
   /**
@@ -5326,7 +5329,7 @@ function normalizeIpAddress(rawIp) {
   return ip.toLowerCase();
 }
 function computeIpHash(normalizedIp) {
-  const secret = (process.env.RATING_IP_HASH_SECRET || "").trim();
+  const secret = String(process.env.RATING_IP_HASH_SECRET || "").trim().replace(/^['"]|['"]$/g, "").trim();
   if (!secret || secret.length < 16) {
     throw new Error("RATING_IP_HASH_SECRET is not configured securely.");
   }
@@ -5362,8 +5365,16 @@ var RatingService = class {
   static AGGREGATE_TTL_MS = 30 * 1e3;
   // 30s cache, invalidated immediately on POST
   static isReady() {
-    const secret = (process.env.RATING_IP_HASH_SECRET || "").trim();
+    const secret = String(process.env.RATING_IP_HASH_SECRET || "").trim().replace(/^['"]|['"]$/g, "").trim();
     return SupabaseService.isConfigured() && secret.length >= 16;
+  }
+  static getStatusFlags() {
+    const secret = String(process.env.RATING_IP_HASH_SECRET || "").trim().replace(/^['"]|['"]$/g, "").trim();
+    return {
+      supabaseConfigured: SupabaseService.isConfigured(),
+      hashSecretConfigured: secret.length >= 16,
+      ready: SupabaseService.isConfigured() && secret.length >= 16
+    };
   }
   /**
    * Fetch aggregated public episode statistics via parameterized RPC (never reads raw rows publicly)
@@ -5383,14 +5394,28 @@ var RatingService = class {
     const { data, error } = await supabase.rpc("get_episode_rating_stats", {
       p_episode_id: episodeId
     });
+    let totalRatings = 0;
+    let hasRatings = false;
+    let averageRating = null;
     if (error) {
-      throw error;
+      const { data: rows, error: rowsErr } = await supabase.from("episode_ratings").select("rating").eq("episode_id", episodeId);
+      if (rowsErr) {
+        throw rowsErr;
+      }
+      const validRows = Array.isArray(rows) ? rows : [];
+      totalRatings = validRows.length;
+      hasRatings = totalRatings > 0;
+      if (hasRatings) {
+        const sum = validRows.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+        averageRating = Math.round(sum / totalRatings * 10) / 10;
+      }
+    } else {
+      const row = Array.isArray(data) ? data[0] : data;
+      totalRatings = Number(row?.total_ratings || 0);
+      hasRatings = totalRatings > 0;
+      const avgRaw = row?.average_rating;
+      averageRating = hasRatings && avgRaw !== null && avgRaw !== void 0 ? Math.round(Number(avgRaw) * 10) / 10 : null;
     }
-    const row = Array.isArray(data) ? data[0] : data;
-    const totalRatings = Number(row?.total_ratings || 0);
-    const hasRatings = totalRatings > 0;
-    const avgRaw = row?.average_rating;
-    const averageRating = hasRatings && avgRaw !== null && avgRaw !== void 0 ? Math.round(Number(avgRaw) * 10) / 10 : null;
     this.aggregateCache.set(episodeId, {
       averageRating,
       totalRatings,
@@ -5436,7 +5461,7 @@ var RatingService = class {
     }
     try {
       let ipHash = null;
-      const secret = (process.env.RATING_IP_HASH_SECRET || "").trim();
+      const secret = String(process.env.RATING_IP_HASH_SECRET || "").trim().replace(/^['"]|['"]$/g, "").trim();
       if (secret.length >= 16) {
         const normalizedIp = normalizeIpAddress(extractTrustedClientIp(req));
         if (normalizedIp) {
@@ -5730,7 +5755,8 @@ var mountApiRoutes = (prefix) => {
       service: "DevilMotion Streaming Platform API",
       version: "1.0.0",
       healthy: true,
-      environment: process.env.VERCEL ? "vercel-serverless" : "node-server"
+      environment: process.env.VERCEL ? "vercel-serverless" : "node-server",
+      ratings: RatingService.getStatusFlags()
     });
   });
   app.use(`${prefix}/auth`, authRouter);

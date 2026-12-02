@@ -124,7 +124,10 @@ export function normalizeIpAddress(rawIp: string): string {
  * Never stores raw IP addresses or unsalted SHA-256 hashes.
  */
 export function computeIpHash(normalizedIp: string): string {
-  const secret = (process.env.RATING_IP_HASH_SECRET || '').trim();
+  const secret = String(process.env.RATING_IP_HASH_SECRET || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
   if (!secret || secret.length < 16) {
     throw new Error('RATING_IP_HASH_SECRET is not configured securely.');
   }
@@ -175,8 +178,23 @@ export class RatingService {
   private static readonly AGGREGATE_TTL_MS = 30 * 1000; // 30s cache, invalidated immediately on POST
 
   static isReady(): boolean {
-    const secret = (process.env.RATING_IP_HASH_SECRET || '').trim();
+    const secret = String(process.env.RATING_IP_HASH_SECRET || '')
+      .trim()
+      .replace(/^['"]|['"]$/g, '')
+      .trim();
     return SupabaseService.isConfigured() && secret.length >= 16;
+  }
+
+  static getStatusFlags() {
+    const secret = String(process.env.RATING_IP_HASH_SECRET || '')
+      .trim()
+      .replace(/^['"]|['"]$/g, '')
+      .trim();
+    return {
+      supabaseConfigured: SupabaseService.isConfigured(),
+      hashSecretConfigured: secret.length >= 16,
+      ready: SupabaseService.isConfigured() && secret.length >= 16,
+    };
   }
 
   /**
@@ -202,18 +220,38 @@ export class RatingService {
       p_episode_id: episodeId,
     });
 
-    if (error) {
-      throw error;
-    }
+    let totalRatings = 0;
+    let hasRatings = false;
+    let averageRating: number | null = null;
 
-    const row = Array.isArray(data) ? data[0] : data;
-    const totalRatings = Number(row?.total_ratings || 0);
-    const hasRatings = totalRatings > 0;
-    const avgRaw = row?.average_rating;
-    const averageRating =
-      hasRatings && avgRaw !== null && avgRaw !== undefined
-        ? Math.round(Number(avgRaw) * 10) / 10
-        : null;
+    if (error) {
+      // Fallback safely to server-side service_role aggregation if PostgREST RPC schema cache isn't reloaded yet
+      const { data: rows, error: rowsErr } = await supabase
+        .from('episode_ratings')
+        .select('rating')
+        .eq('episode_id', episodeId);
+
+      if (rowsErr) {
+        throw rowsErr;
+      }
+
+      const validRows = Array.isArray(rows) ? rows : [];
+      totalRatings = validRows.length;
+      hasRatings = totalRatings > 0;
+      if (hasRatings) {
+        const sum = validRows.reduce((acc, r: any) => acc + Number(r.rating || 0), 0);
+        averageRating = Math.round((sum / totalRatings) * 10) / 10;
+      }
+    } else {
+      const row = Array.isArray(data) ? data[0] : data;
+      totalRatings = Number(row?.total_ratings || 0);
+      hasRatings = totalRatings > 0;
+      const avgRaw = row?.average_rating;
+      averageRating =
+        hasRatings && avgRaw !== null && avgRaw !== undefined
+          ? Math.round(Number(avgRaw) * 10) / 10
+          : null;
+    }
 
     this.aggregateCache.set(episodeId, {
       averageRating,
@@ -272,7 +310,10 @@ export class RatingService {
 
     try {
       let ipHash: string | null = null;
-      const secret = (process.env.RATING_IP_HASH_SECRET || '').trim();
+      const secret = String(process.env.RATING_IP_HASH_SECRET || '')
+        .trim()
+        .replace(/^['"]|['"]$/g, '')
+        .trim();
       if (secret.length >= 16) {
         const normalizedIp = normalizeIpAddress(extractTrustedClientIp(req));
         if (normalizedIp) {
