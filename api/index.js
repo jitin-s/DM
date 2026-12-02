@@ -5236,7 +5236,7 @@ function getSupabaseUrl() {
   return cleanEnvValue(process.env.SUPABASE_URL) || cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL) || cleanEnvValue(process.env.VITE_SUPABASE_URL);
 }
 function getServiceRoleKey() {
-  return cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  return cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY) || cleanEnvValue(process.env.SUPABASE_SECRET_KEY) || cleanEnvValue(process.env.SUPABASE_SERVICE_KEY);
 }
 var SupabaseService = class {
   /**

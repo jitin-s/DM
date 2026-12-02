@@ -18,7 +18,11 @@ function getSupabaseUrl(): string {
 }
 
 function getServiceRoleKey(): string {
-  return cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  return (
+    cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY) ||
+    cleanEnvValue(process.env.SUPABASE_SECRET_KEY) ||
+    cleanEnvValue(process.env.SUPABASE_SERVICE_KEY)
+  );
 }
 
 export class SupabaseService {
