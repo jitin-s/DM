@@ -1,60 +1,92 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { Search, Bookmark, Menu, X, ChevronDown, Flame, TrendingUp, Star, PlayCircle, Film, Tv, Calendar, Tag } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Search,
+  Bookmark,
+  Menu,
+  X,
+  ChevronLeft,
+  Flame,
+  TrendingUp,
+  Star,
+  PlayCircle,
+  Film,
+  Tv,
+  Calendar,
+  Tag,
+  Shuffle,
+  SlidersHorizontal,
+  Sparkles,
+  Clock,
+  Loader2,
+  Home,
+} from 'lucide-react';
 import { useWatchlist } from '../../context/WatchlistContext';
+import { usePreferences } from '../../context/PreferencesContext';
+import { useNavigationLoading } from '../../context/NavigationLoadingContext';
+import { api } from '../../services/api';
+import { AnimeItem } from '../../types/anime';
+import { ALL_ANIME_GENRES } from '../../constants/animeConstants';
 import { AdsterraSmartlinkButton } from '../ads/adsterra';
 
 interface NavbarProps {
   onOpenSearch: () => void;
 }
 
-const PRIMARY_LINKS = [
+const PRIMARY_NAV_LINKS = [
   { name: 'Home', path: '/' },
-  { name: 'Anime', path: '/anime' },
-  { name: 'TV Series', path: '/anime?format=TV' },
   { name: 'Movies', path: '/movies' },
+  { name: 'TV Series', path: '/filter?format=TV' },
+  { name: 'Most Popular', path: '/filter?sort=popularity' },
+  { name: 'Recently Added', path: '/filter?sort=recently_added' },
+  { name: 'Upcoming', path: '/filter?status=NOT_YET_RELEASED' },
   { name: 'Schedule', path: '/schedule' },
-  { name: 'Genres', path: '/genres' },
 ];
 
-const DISCOVERY_LINKS = [
-  { name: 'Trending', path: '/anime?sort=trending', icon: Flame, color: 'text-orange-500' },
-  { name: 'Popular', path: '/anime?sort=popularity', icon: TrendingUp, color: 'text-[#F01428]' },
-  { name: 'Top Rated', path: '/anime?sort=rating', icon: Star, color: 'text-amber-400' },
-  { name: 'Ongoing', path: '/anime?status=RELEASING', icon: PlayCircle, color: 'text-emerald-400' },
-];
-
-const ALL_MOBILE_LINKS = [
-  { name: 'Home', path: '/', icon: Film },
-  { name: 'All Anime', path: '/anime', icon: Film },
-  { name: 'TV Series', path: '/anime?format=TV', icon: Tv },
+const DRAWER_LINKS = [
+  { name: 'Home', path: '/', icon: Home },
+  { name: 'Top Airing', path: '/filter?status=RELEASING&sort=trending', icon: PlayCircle },
+  { name: 'Most Popular', path: '/filter?sort=popularity', icon: TrendingUp },
+  { name: 'Recently Added', path: '/filter?sort=recently_added', icon: Sparkles },
+  { name: 'Upcoming', path: '/filter?status=NOT_YET_RELEASED', icon: Clock },
   { name: 'Movies', path: '/movies', icon: Film },
-  { name: 'Trending', path: '/anime?sort=trending', icon: Flame },
-  { name: 'Popular', path: '/anime?sort=popularity', icon: TrendingUp },
-  { name: 'Top Rated', path: '/anime?sort=rating', icon: Star },
-  { name: 'Ongoing', path: '/anime?status=RELEASING', icon: PlayCircle },
+  { name: 'TV Series', path: '/filter?format=TV', icon: Tv },
+  { name: 'OVAs', path: '/filter?format=OVA', icon: Flame },
+  { name: 'ONAs', path: '/filter?format=ONA', icon: Star },
+  { name: 'Specials', path: '/filter?format=SPECIAL', icon: Star },
   { name: 'Schedule', path: '/schedule', icon: Calendar },
-  { name: 'Genres', path: '/genres', icon: Tag },
+  { name: 'All Genres', path: '/genres', icon: Tag },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
   const [isScrolled, setIsScrolled] = useState(false);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isDiscoverOpen, setIsDiscoverOpen] = useState(false);
-  const discoverRef = useRef<HTMLDivElement>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isPickingRandom, setIsPickingRandom] = useState(false);
+
+  // Desktop inline search state
+  const [inlineQuery, setInlineQuery] = useState('');
+  const [inlineResults, setInlineResults] = useState<AnimeItem[]>([]);
+  const [isInlineSearching, setIsInlineSearching] = useState(false);
+  const [showInlineDropdown, setShowInlineDropdown] = useState(false);
+  const [highlightedIdx, setHighlightedIdx] = useState(-1);
+
+  const searchBoxRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
+  const navigate = useNavigate();
   const { watchlistIds } = useWatchlist();
+  const { titleLanguage, toggleTitleLanguage, getDisplayTitle } = usePreferences();
+  const { triggerLoading } = useNavigationLoading();
 
   useEffect(() => {
     const handleScroll = () => {
-      setIsScrolled(window.scrollY > 20);
+      setIsScrolled(window.scrollY > 16);
     };
     const handleClickOutside = (e: MouseEvent) => {
-      if (discoverRef.current && !discoverRef.current.contains(e.target as Node)) {
-        setIsDiscoverOpen(false);
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setShowInlineDropdown(false);
       }
     };
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
     document.addEventListener('mousedown', handleClickOutside);
     return () => {
       window.removeEventListener('scroll', handleScroll);
@@ -64,200 +96,474 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
 
   // Close menus on route change
   useEffect(() => {
-    setIsMobileMenuOpen(false);
-    setIsDiscoverOpen(false);
+    setIsDrawerOpen(false);
+    setShowInlineDropdown(false);
   }, [location.pathname, location.search]);
+
+  // Escape closes drawer or inline search dropdown
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsDrawerOpen(false);
+        setShowInlineDropdown(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Debounced live search suggestions for desktop header bar
+  useEffect(() => {
+    const trimmed = inlineQuery.trim();
+    if (!trimmed) {
+      setInlineResults([]);
+      setIsInlineSearching(false);
+      setHighlightedIdx(-1);
+      return;
+    }
+
+    setIsInlineSearching(true);
+    let active = true;
+    const timer = setTimeout(() => {
+      api
+        .searchAnime({ q: trimmed, perPage: 6 })
+        .then(res => {
+          if (!active) return;
+          // Deduplicate suggestions cleanly by id
+          const seen = new Set<string>();
+          const unique = (res.items || []).filter(item => {
+            if (seen.has(item.id)) return false;
+            seen.add(item.id);
+            return true;
+          });
+          setInlineResults(unique);
+          setHighlightedIdx(-1);
+        })
+        .catch(() => {
+          if (active) setInlineResults([]);
+        })
+        .finally(() => {
+          if (active) setIsInlineSearching(false);
+        });
+    }, 240);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [inlineQuery]);
+
+  const handleInlineSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (highlightedIdx >= 0 && inlineResults[highlightedIdx]) {
+      const target = inlineResults[highlightedIdx];
+      navigate(`/anime/${target.id}`);
+      setShowInlineDropdown(false);
+      setInlineQuery('');
+      return;
+    }
+    if (inlineQuery.trim()) {
+      navigate(`/filter?q=${encodeURIComponent(inlineQuery.trim())}`);
+      setShowInlineDropdown(false);
+    }
+  };
+
+  const handleInlineKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showInlineDropdown || inlineResults.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIdx(prev => (prev + 1) % inlineResults.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIdx(prev => (prev <= 0 ? inlineResults.length - 1 : prev - 1));
+    }
+  };
+
+  const handleRandomAnime = async () => {
+    if (isPickingRandom) return;
+    setIsPickingRandom(true);
+    triggerLoading('Summoning Random Anime...', 'Drawing a title from the DevilMotion archives...');
+    try {
+      const anime = await api.getRandomAnime();
+      if (anime?.id) {
+        navigate(`/anime/${anime.id}`);
+      } else {
+        navigate('/filter?sort=trending');
+      }
+    } catch {
+      navigate('/filter?sort=trending');
+    } finally {
+      setIsPickingRandom(false);
+    }
+  };
+
+  const checkIsActive = (linkPath: string) => {
+    const [base, query] = linkPath.split('?');
+    if (location.pathname !== base) return false;
+    if (!query) return !location.search;
+    return location.search === `?${query}`;
+  };
 
   return (
     <>
       <header
-        className={`fixed top-0 left-0 right-0 z-40 transition-all duration-300 ${
+        className={`fixed top-0 left-0 right-0 z-40 transition-all duration-200 ${
           isScrolled
-            ? 'bg-[#08080A]/90 backdrop-blur-xl border-b border-white/[0.08] shadow-lg shadow-black/50 py-3'
-            : 'bg-gradient-to-b from-[#08080A]/90 via-[#08080A]/40 to-transparent py-4'
+            ? 'bg-[#08080A]/95 backdrop-blur-xl border-b border-white/[0.08] shadow-lg shadow-black/60 py-2.5'
+            : 'bg-gradient-to-b from-[#08080A]/95 via-[#08080A]/65 to-transparent py-3'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
-          {/* Left: Brand Logo */}
-          <div className="flex items-center gap-6 lg:gap-8">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-3">
+          {/* Left: Drawer Toggle + Brand Logo + Desktop Inline Search */}
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsDrawerOpen(true)}
+              aria-label="Toggle navigation menu"
+              className="p-2 rounded-lg text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-all duration-150 active:scale-95 cursor-pointer shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
             <Link
               to="/"
-              className="flex items-center gap-2 group transition-transform duration-200 active:scale-95"
+              className="flex items-center gap-2 group transition-transform duration-150 active:scale-95 shrink-0"
             >
-              {/* Actual Logo from project */}
-              <div className="relative h-8 sm:h-9 flex items-center">
+              <div className="relative h-7 sm:h-8 flex items-center">
                 <img
                   src="/logo_cropped.png"
                   alt="DEVILMOTION"
-                  className="h-full w-auto max-w-[130px] sm:max-w-[200px] object-contain drop-shadow-[0_0_15px_rgba(240,20,40,0.35)] group-hover:drop-shadow-[0_0_22px_rgba(240,20,40,0.6)] transition-all duration-300"
+                  className="h-full w-auto max-w-[125px] sm:max-w-[165px] object-contain drop-shadow-[0_0_12px_rgba(240,20,40,0.35)] group-hover:drop-shadow-[0_0_20px_rgba(240,20,40,0.6)] transition-all duration-200"
                 />
               </div>
             </Link>
 
-            {/* Desktop Navigation Links */}
-            <nav className="hidden md:flex items-center gap-1">
-              {PRIMARY_LINKS.map(link => {
-                const isActive = location.pathname === link.path && (!link.path.includes('?') || location.search === link.path.slice(link.path.indexOf('?')));
-                return (
-                  <Link
-                    key={link.name}
-                    to={link.path}
-                    className={`relative px-2.5 lg:px-3 py-1.5 text-xs lg:text-sm font-semibold rounded-lg transition-all duration-200 ${
-                      isActive
-                        ? 'text-white bg-white/[0.08]'
-                        : 'text-[#9E9EB2] hover:text-white hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    {link.name}
-                    {isActive && (
-                      <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-4 h-0.5 bg-[#F01428] rounded-full shadow-[0_0_8px_#F01428]" />
-                    )}
-                  </Link>
-                );
-              })}
-
-              {/* Discover Dropdown */}
-              <div className="relative" ref={discoverRef}>
-                <button
-                  onClick={() => setIsDiscoverOpen(!isDiscoverOpen)}
-                  className={`flex items-center gap-1 px-2.5 lg:px-3 py-1.5 text-xs lg:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
-                    isDiscoverOpen ? 'text-white bg-white/[0.08]' : 'text-[#9E9EB2] hover:text-white hover:bg-white/[0.04]'
-                  }`}
-                >
-                  <span>Discover</span>
-                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isDiscoverOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {isDiscoverOpen && (
-                  <div className="absolute top-full left-0 mt-2 w-48 bg-[#121218] border border-white/10 rounded-xl shadow-2xl p-1.5 space-y-0.5 z-50 backdrop-blur-xl animate-fade-in">
-                    {DISCOVERY_LINKS.map(item => {
-                      const Icon = item.icon;
-                      return (
-                        <Link
-                          key={item.name}
-                          to={item.path}
-                          onClick={() => setIsDiscoverOpen(false)}
-                          className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-[#9E9EB2] hover:text-white hover:bg-white/[0.06] transition-colors"
-                        >
-                          <Icon className={`w-4 h-4 ${item.color}`} />
-                          <span>{item.name}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
+            {/* Desktop Inline Search Bar with Integrated Filter Pill & Suggestions */}
+            <div ref={searchBoxRef} className="relative hidden lg:block w-[270px] xl:w-[320px]">
+              <form
+                onSubmit={handleInlineSubmit}
+                className="flex items-center bg-[#14141D] hover:bg-[#181823] border border-white/10 focus-within:border-[#F01428]/70 rounded-xl px-2.5 py-1.5 transition-colors shadow-inner"
+              >
+                <Search className="w-4 h-4 text-[#F01428] shrink-0 mr-2" />
+                <input
+                  type="text"
+                  value={inlineQuery}
+                  onFocus={() => setShowInlineDropdown(true)}
+                  onChange={e => {
+                    setInlineQuery(e.target.value);
+                    setShowInlineDropdown(true);
+                  }}
+                  onKeyDown={handleInlineKeyDown}
+                  placeholder="Search anime..."
+                  aria-label="Search anime"
+                  className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-[#7A7A90] focus:outline-none min-w-0"
+                />
+                {isInlineSearching && (
+                  <Loader2 className="w-3.5 h-3.5 text-[#F01428] animate-spin shrink-0 mr-1.5" />
                 )}
-              </div>
-            </nav>
+                {inlineQuery && !isInlineSearching && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInlineQuery('');
+                      setInlineResults([]);
+                    }}
+                    aria-label="Clear search"
+                    className="p-0.5 text-[#7A7A90] hover:text-white mr-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <Link
+                  to="/filter"
+                  title="Advanced Filter"
+                  className="ml-1 px-2 py-0.5 rounded-md bg-white/[0.08] hover:bg-[#F01428] text-[11px] font-bold text-[#E0E0EC] hover:text-white transition-colors shrink-0 flex items-center gap-1"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>Filter</span>
+                </Link>
+              </form>
+
+              {/* Live Search Suggestions Popover */}
+              {showInlineDropdown && inlineQuery.trim() && (
+                <div className="absolute top-full left-0 right-0 mt-2 bg-[#12121A] border border-white/10 rounded-xl shadow-2xl overflow-hidden z-50 animate-dropdown-enter">
+                  {isInlineSearching && inlineResults.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-[#9E9EB2] flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 text-[#F01428] animate-spin" />
+                      <span>Searching archives...</span>
+                    </div>
+                  ) : inlineResults.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-[#9E9EB2]">
+                      No matching titles for "<span className="text-white">{inlineQuery}</span>"
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.05]">
+                      {inlineResults.map((item, idx) => {
+                        const title = getDisplayTitle(item.title);
+                        return (
+                          <Link
+                            key={item.id}
+                            to={`/anime/${item.id}`}
+                            onClick={() => {
+                              setShowInlineDropdown(false);
+                              setInlineQuery('');
+                            }}
+                            className={`flex items-center gap-3 p-2.5 transition-colors ${
+                              idx === highlightedIdx ? 'bg-[#F01428]/20' : 'hover:bg-white/[0.05]'
+                            }`}
+                          >
+                            <img
+                              src={item.coverImage?.medium || item.coverImage?.large || '/logo_cropped.png'}
+                              alt={title}
+                              className="w-10 h-14 rounded-md object-cover shrink-0 bg-[#181822]"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-white truncate">{title}</div>
+                              {item.title?.romaji && item.title.romaji !== title && (
+                                <div className="text-[10px] text-[#8E8EA4] truncate">{item.title.romaji}</div>
+                              )}
+                              <div className="flex items-center gap-1.5 mt-1 text-[10px] text-[#9E9EB2]">
+                                <span className="text-amber-400 font-bold">★ {item.rating || '8.0'}</span>
+                                <span>•</span>
+                                <span>{item.format || 'TV'}</span>
+                                <span>•</span>
+                                <span>{item.year || ''}</span>
+                              </div>
+                            </div>
+                          </Link>
+                        );
+                      })}
+                      <Link
+                        to={`/filter?q=${encodeURIComponent(inlineQuery.trim())}`}
+                        onClick={() => setShowInlineDropdown(false)}
+                        className="block py-2.5 text-center text-xs font-bold text-[#F01428] hover:bg-[#F01428] hover:text-white transition-colors bg-[#171722]"
+                      >
+                        View all results →
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Right: Actions */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Adsterra VIP Smartlink (Desktop & Tablet only in header) */}
-            <div className="hidden sm:flex shrink-0">
+          {/* Center: Compact Primary Navigation Links */}
+          <nav className="hidden xl:flex items-center gap-0.5">
+            {PRIMARY_NAV_LINKS.map(link => {
+              const active = checkIsActive(link.path);
+              return (
+                <Link
+                  key={link.name}
+                  to={link.path}
+                  className={`relative px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap ${
+                    active
+                      ? 'text-white bg-white/[0.08]'
+                      : 'text-[#A8A8BC] hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  {link.name}
+                  {active && (
+                    <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-4 h-0.5 bg-[#F01428] rounded-full shadow-[0_0_8px_#F01428]" />
+                  )}
+                </Link>
+              );
+            })}
+            <button
+              type="button"
+              onClick={handleRandomAnime}
+              disabled={isPickingRandom}
+              title="Open Random Anime"
+              className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-[#A8A8BC] hover:text-white hover:bg-white/[0.05] transition-all duration-150 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95"
+            >
+              <Shuffle className={`w-3.5 h-3.5 text-[#F01428] ${isPickingRandom ? 'animate-spin' : ''}`} />
+              <span>Random</span>
+            </button>
+          </nav>
+
+          {/* Right: EN/JP Toggle, VIP Link, Mobile Search, Watchlist */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {/* EN / JP Title Language Switcher */}
+            <button
+              type="button"
+              onClick={toggleTitleLanguage}
+              title={`Switch anime titles to ${titleLanguage === 'en' ? 'Japanese/Romaji' : 'English'}`}
+              aria-label="Toggle anime title language"
+              className="hidden sm:inline-flex items-center rounded-lg bg-[#15151E] border border-white/10 p-0.5 text-[10px] font-bold cursor-pointer hover:border-white/25 transition-colors"
+            >
+              <span
+                className={`px-1.5 py-1 rounded-md transition-colors ${
+                  titleLanguage === 'en' ? 'bg-[#F01428] text-white' : 'text-[#8E8EA4]'
+                }`}
+              >
+                EN
+              </span>
+              <span
+                className={`px-1.5 py-1 rounded-md transition-colors ${
+                  titleLanguage === 'jp' ? 'bg-[#F01428] text-white' : 'text-[#8E8EA4]'
+                }`}
+              >
+                JP
+              </span>
+            </button>
+
+            {/* Adsterra VIP Smartlink */}
+            <div className="hidden md:flex shrink-0">
               <AdsterraSmartlinkButton variant="nav" label="VIP 4K" />
             </div>
 
-            {/* Search Trigger Button */}
+            {/* Mobile / Compact Search Trigger Button (opens SearchModal) */}
             <button
+              type="button"
               onClick={onOpenSearch}
               aria-label="Open search"
-              className="flex items-center gap-2 px-3 py-1.5 text-sm text-[#9E9EB2] bg-white/[0.05] hover:bg-white/[0.08] hover:text-white border border-white/10 rounded-lg transition-all duration-200 cursor-pointer"
+              className="lg:hidden flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#C4C4D4] bg-white/[0.06] hover:bg-white/[0.1] hover:text-white border border-white/10 rounded-lg transition-all duration-150 cursor-pointer"
             >
               <Search className="w-4 h-4 text-[#F01428]" />
-              <span className="hidden sm:inline-block text-xs">Search anime...</span>
-              <kbd className="hidden lg:inline-block text-[10px] bg-white/10 px-1.5 py-0.5 rounded text-[#9E9EB2]">
-                ⌘K
-              </kbd>
+              <span className="hidden sm:inline">Search</span>
+            </button>
+
+            {/* Random button on medium/tablet screens */}
+            <button
+              type="button"
+              onClick={handleRandomAnime}
+              disabled={isPickingRandom}
+              aria-label="Random anime"
+              title="Random Anime"
+              className="xl:hidden p-2 text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] rounded-lg border border-white/10 transition-colors cursor-pointer"
+            >
+              <Shuffle className={`w-4 h-4 text-[#F01428] ${isPickingRandom ? 'animate-spin' : ''}`} />
             </button>
 
             {/* Watchlist Icon with badge */}
             <Link
               to="/watchlist"
               aria-label="Watchlist"
-              className="relative p-2 text-[#9E9EB2] hover:text-white bg-white/[0.04] hover:bg-white/[0.08] rounded-lg transition-colors border border-transparent hover:border-white/10"
+              title="Watchlist"
+              className="relative p-2 text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] rounded-lg transition-colors border border-white/10"
             >
-              <Bookmark className="w-5 h-5" />
+              <Bookmark className="w-4 h-4 sm:w-5 sm:h-5" />
               {watchlistIds.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#F01428] text-white text-[10px] font-bold flex items-center justify-center shadow-md shadow-[#F01428]/50 animate-pulse">
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#F01428] text-white text-[10px] font-bold flex items-center justify-center shadow-md shadow-[#F01428]/50">
                   {watchlistIds.length}
                 </span>
               )}
             </Link>
-
-            {/* Mobile Hamburger Button */}
-            <button
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              aria-label="Toggle navigation menu"
-              className="md:hidden p-2 text-[#9E9EB2] hover:text-white bg-white/[0.04] rounded-lg border border-white/10 transition-colors"
-            >
-              {isMobileMenuOpen ? <X className="w-5 h-5 text-[#F01428]" /> : <Menu className="w-5 h-5" />}
-            </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile Drawer Navigation */}
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-30 md:hidden bg-black/80 backdrop-blur-md transition-all duration-300">
-          <div className="fixed top-16 right-0 bottom-0 w-3/4 max-w-xs bg-[#0F0F13] border-l border-white/10 p-5 flex flex-col justify-between shadow-2xl overflow-y-auto">
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 pb-3 border-b border-white/10">
-                <img src="/logo_cropped.png" alt="DevilMotion" className="h-6 w-auto" />
+      {/* Slide-Out Navigation Drawer (HiAnime-inspired quick discovery drawer) */}
+      {isDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex animate-fade-in"
+          onClick={() => setIsDrawerOpen(false)}
+        >
+          <aside
+            className="w-[290px] sm:w-[320px] max-w-[85vw] bg-[#0E0E15] border-r border-white/10 h-full flex flex-col shadow-2xl overflow-y-auto"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Drawer Header */}
+            <div className="flex items-center justify-between p-4 border-b border-white/[0.08] bg-[#13131D] sticky top-0 z-10">
+              <button
+                type="button"
+                onClick={() => setIsDrawerOpen(false)}
+                className="flex items-center gap-1.5 text-xs font-bold text-[#C4C4D4] hover:text-white px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Close menu</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleTitleLanguage}
+                className="inline-flex items-center rounded-lg bg-[#1A1A26] border border-white/10 p-0.5 text-[10px] font-bold cursor-pointer"
+              >
+                <span className={`px-2 py-0.5 rounded ${titleLanguage === 'en' ? 'bg-[#F01428] text-white' : 'text-[#8E8EA4]'}`}>
+                  EN
+                </span>
+                <span className={`px-2 py-0.5 rounded ${titleLanguage === 'jp' ? 'bg-[#F01428] text-white' : 'text-[#8E8EA4]'}`}>
+                  JP
+                </span>
+              </button>
+            </div>
+
+            <div className="p-4 space-y-5 flex-1">
+              {/* Quick Action Pills */}
+              <div className="grid grid-cols-2 gap-2">
+                <Link
+                  to="/filter"
+                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#F01428] hover:bg-[#ff2035] text-white text-xs font-bold shadow-md shadow-[#F01428]/25 transition-all"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Filter Anime</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDrawerOpen(false);
+                    handleRandomAnime();
+                  }}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#1A1A26] hover:bg-[#232334] text-white text-xs font-bold border border-white/10 transition-all cursor-pointer"
+                >
+                  <Shuffle className="w-3.5 h-3.5 text-[#F01428]" />
+                  <span>Random</span>
+                </button>
               </div>
 
-              {/* Mobile Links */}
-              <nav className="flex flex-col space-y-1">
-                {ALL_MOBILE_LINKS.map(link => {
+              {/* Navigation Links */}
+              <nav className="space-y-1">
+                {DRAWER_LINKS.map(link => {
                   const Icon = link.icon;
-                  const isActive = location.pathname === link.path && (!link.path.includes('?') || location.search === link.path.slice(link.path.indexOf('?')));
+                  const active = checkIsActive(link.path);
                   return (
                     <Link
                       key={link.name}
                       to={link.path}
                       className={`flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold transition-all ${
-                        isActive
-                          ? 'bg-[#F01428] text-white shadow-lg shadow-[#F01428]/30'
-                          : 'text-[#9E9EB2] hover:text-white hover:bg-white/[0.05]'
+                        active
+                          ? 'bg-[#F01428]/20 text-[#FF4D61] border border-[#F01428]/40'
+                          : 'text-[#B8B8CC] hover:text-white hover:bg-white/[0.05]'
                       }`}
                     >
-                      <Icon className="w-4 h-4" />
+                      <Icon className="w-4 h-4 text-[#F01428]" />
                       <span>{link.name}</span>
                     </Link>
                   );
                 })}
               </nav>
 
-              <div className="pt-3 border-t border-white/10 space-y-1">
-                <Link
-                  to="/watchlist"
-                  className="flex items-center justify-between px-3 py-2 rounded-xl text-sm font-semibold text-[#9E9EB2] hover:text-white hover:bg-white/[0.05]"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Bookmark className="w-4 h-4 text-[#F01428]" /> Watchlist
-                  </span>
-                  {watchlistIds.length > 0 && (
-                    <span className="bg-[#F01428] text-white text-xs px-2 py-0.5 rounded-full font-bold">
-                      {watchlistIds.length}
-                    </span>
-                  )}
-                </Link>
+              {/* 2-Column Compact Genre List */}
+              <div className="pt-4 border-t border-white/[0.08]">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs font-bold uppercase tracking-wider text-white">Genres</span>
+                  <Link to="/genres" className="text-[11px] font-semibold text-[#F01428] hover:underline">
+                    View all →
+                  </Link>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ALL_ANIME_GENRES.slice(0, 18).map(g => (
+                    <Link
+                      key={g.name}
+                      to={`/filter?genres=${encodeURIComponent(g.name)}`}
+                      className="px-2 py-1.5 rounded-lg text-xs font-medium text-[#A8A8BC] hover:text-white hover:bg-white/[0.06] truncate transition-colors"
+                      style={{ borderLeft: `2px solid ${g.color}` }}
+                    >
+                      {g.name}
+                    </Link>
+                  ))}
+                </div>
+              </div>
 
-                <Link
-                  to="/search"
-                  className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold text-[#9E9EB2] hover:text-white hover:bg-white/[0.05]"
-                >
-                  <Search className="w-4 h-4 text-[#F01428]" /> Search Catalog
-                </Link>
-
-                {/* Adsterra VIP Smartlink in Mobile Drawer */}
+              {/* Mobile VIP Smartlink */}
+              <div className="pt-3 border-t border-white/[0.08]">
                 <AdsterraSmartlinkButton
                   variant="nav"
                   label="⚡ VIP 4K Stream (No Buffer)"
-                  className="w-full justify-between px-3.5 py-2.5 text-xs sm:text-sm mt-1"
+                  className="w-full justify-between px-3.5 py-2.5 text-xs"
                 />
               </div>
             </div>
-          </div>
+          </aside>
         </div>
       )}
     </>

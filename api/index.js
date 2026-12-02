@@ -876,6 +876,43 @@ var MEDIA_FIELDS = `
     episode
   }
 `;
+var OFFICIAL_ANILIST_GENRES = /* @__PURE__ */ new Set([
+  "Action",
+  "Adventure",
+  "Comedy",
+  "Drama",
+  "Ecchi",
+  "Fantasy",
+  "Horror",
+  "Mahou Shoujo",
+  "Mecha",
+  "Music",
+  "Mystery",
+  "Psychological",
+  "Romance",
+  "Sci-Fi",
+  "Slice of Life",
+  "Sports",
+  "Supernatural",
+  "Thriller"
+]);
+function partitionGenresAndTags(inputs) {
+  const genreList = [];
+  const tagList = [];
+  for (const raw of inputs) {
+    const val = raw.trim();
+    if (!val || val === "ALL") continue;
+    const matchedOfficial = Array.from(OFFICIAL_ANILIST_GENRES).find(
+      (g) => g.toLowerCase() === val.toLowerCase()
+    );
+    if (matchedOfficial) {
+      genreList.push(matchedOfficial);
+    } else {
+      tagList.push(val);
+    }
+  }
+  return { genreList, tagList };
+}
 var AniListService = class {
   static queryCache = /* @__PURE__ */ new Map();
   static CACHE_TTL_MS = 1e3 * 60 * 15;
@@ -1047,22 +1084,82 @@ var AniListService = class {
     return { items, total, hasNextPage };
   }
   /**
-   * Fetch Anime By Genre with sorting and pagination
+   * Fetch Most Favorite Anime (Community Favorites)
+   */
+  static async getMostFavorite(page = 1, perPage = 18) {
+    const gql = `
+      query ($page: Int, $perPage: Int) {
+        Page(page: $page, perPage: $perPage) {
+          media(type: ANIME, sort: [FAVOURITES_DESC], isAdult: false) {
+            ${MEDIA_FIELDS}
+          }
+        }
+      }
+    `;
+    const data = await this.query(gql, { page, perPage });
+    const items = data?.Page?.media || [];
+    this.cacheAnimeList(items).catch(() => {
+    });
+    return items;
+  }
+  /**
+   * Fetch Latest Completed Anime
+   */
+  static async getLatestCompleted(page = 1, perPage = 18) {
+    const gql = `
+      query ($page: Int, $perPage: Int) {
+        Page(page: $page, perPage: $perPage) {
+          media(type: ANIME, status: FINISHED, sort: [END_DATE_DESC, POPULARITY_DESC], isAdult: false) {
+            ${MEDIA_FIELDS}
+          }
+        }
+      }
+    `;
+    const data = await this.query(gql, { page, perPage });
+    const items = data?.Page?.media || [];
+    this.cacheAnimeList(items).catch(() => {
+    });
+    return items;
+  }
+  /**
+   * Fetch Recently Added Anime (Newest Entries)
+   */
+  static async getRecentlyAdded(page = 1, perPage = 18) {
+    const gql = `
+      query ($page: Int, $perPage: Int) {
+        Page(page: $page, perPage: $perPage) {
+          media(type: ANIME, sort: [START_DATE_DESC, POPULARITY_DESC], status_in: [RELEASING, FINISHED], isAdult: false) {
+            ${MEDIA_FIELDS}
+          }
+        }
+      }
+    `;
+    const data = await this.query(gql, { page, perPage });
+    const items = data?.Page?.media || [];
+    this.cacheAnimeList(items).catch(() => {
+    });
+    return items;
+  }
+  /**
+   * Fetch Anime By Genre or Theme Tag with sorting and pagination
    */
   static async getByGenre(genre, page = 1, perPage = 24, sort) {
     let sortOption = "POPULARITY_DESC";
     if (sort === "rating") sortOption = "SCORE_DESC";
     else if (sort === "newest") sortOption = "START_DATE_DESC";
-    else if (sort === "title") sortOption = "TITLE_ENGLISH_DESC";
+    else if (sort === "title") sortOption = "TITLE_ENGLISH";
+    else if (sort === "trending") sortOption = "TRENDING_DESC";
+    else if (sort === "favorites") sortOption = "FAVOURITES_DESC";
     else if (sort === "popular") sortOption = "POPULARITY_DESC";
+    const { genreList, tagList } = partitionGenresAndTags([genre]);
     const gql = `
-      query ($page: Int, $perPage: Int, $genre: String, $sort: [MediaSort]) {
+      query ($page: Int, $perPage: Int, $genre_in: [String], $tag_in: [String], $sort: [MediaSort]) {
         Page(page: $page, perPage: $perPage) {
           pageInfo {
             total
             hasNextPage
           }
-          media(type: ANIME, genre: $genre, sort: $sort, isAdult: false) {
+          media(type: ANIME, genre_in: $genre_in, tag_in: $tag_in, sort: $sort, isAdult: false) {
             ${MEDIA_FIELDS}
           }
         }
@@ -1071,7 +1168,8 @@ var AniListService = class {
     const data = await this.query(gql, {
       page,
       perPage,
-      genre: genre && genre !== "ALL" ? genre : void 0,
+      genre_in: genreList.length > 0 ? genreList : void 0,
+      tag_in: tagList.length > 0 ? tagList : void 0,
       sort: [sortOption]
     });
     const items = data?.Page?.media || [];
@@ -1102,29 +1200,56 @@ var AniListService = class {
     return items;
   }
   /**
-   * Search Anime with full filters
+   * Search Anime with complete advanced filters (multi-genre/tag, score, date range, sorting)
    */
   static async search(params) {
     const {
       query,
       genre,
+      genres,
       format,
       status,
       year,
+      startYear,
+      endYear,
+      minScore,
       season,
       sort,
       page = 1,
-      perPage = 20
+      perPage = 24
     } = params;
     let sortOption = void 0;
     if (sort === "trending") sortOption = "TRENDING_DESC";
     else if (sort === "rating") sortOption = "SCORE_DESC";
     else if (sort === "newest") sortOption = "START_DATE_DESC";
-    else if (sort === "title") sortOption = "TITLE_ENGLISH_DESC";
+    else if (sort === "updated") sortOption = "UPDATED_AT_DESC";
+    else if (sort === "favorites") sortOption = "FAVOURITES_DESC";
+    else if (sort === "episodes") sortOption = "EPISODES_DESC";
+    else if (sort === "recently_added") sortOption = "ID_DESC";
+    else if (sort === "title") sortOption = "TITLE_ENGLISH";
     else if (sort === "popularity") sortOption = "POPULARITY_DESC";
     else if (!query?.trim()) sortOption = "POPULARITY_DESC";
+    const combinedGenres = [
+      ...genres || [],
+      ...genre && genre !== "ALL" ? genre.split(",") : []
+    ];
+    const { genreList, tagList } = partitionGenresAndTags(combinedGenres);
     const gql = `
-      query ($page: Int, $perPage: Int, $search: String, $genre: String, $format: MediaFormat, $status: MediaStatus, $seasonYear: Int, $season: MediaSeason, $sort: [MediaSort]) {
+      query (
+        $page: Int,
+        $perPage: Int,
+        $search: String,
+        $genre_in: [String],
+        $tag_in: [String],
+        $format: MediaFormat,
+        $status: MediaStatus,
+        $seasonYear: Int,
+        $season: MediaSeason,
+        $averageScore_greater: Int,
+        $startDate_greater: FuzzyDateInt,
+        $startDate_lesser: FuzzyDateInt,
+        $sort: [MediaSort]
+      ) {
         Page(page: $page, perPage: $perPage) {
           pageInfo {
             total
@@ -1133,11 +1258,15 @@ var AniListService = class {
           media(
             type: ANIME,
             search: $search,
-            genre: $genre,
+            genre_in: $genre_in,
+            tag_in: $tag_in,
             format: $format,
             status: $status,
             seasonYear: $seasonYear,
             season: $season,
+            averageScore_greater: $averageScore_greater,
+            startDate_greater: $startDate_greater,
+            startDate_lesser: $startDate_lesser,
             sort: $sort,
             isAdult: false
           ) {
@@ -1152,11 +1281,21 @@ var AniListService = class {
     };
     if (sortOption) variables.sort = [sortOption];
     if (query?.trim()) variables.search = query.trim();
-    if (genre && genre !== "ALL") variables.genre = genre;
+    if (genreList.length > 0) variables.genre_in = genreList;
+    if (tagList.length > 0) variables.tag_in = tagList;
     if (format && format !== "ALL") variables.format = format;
     if (status && status !== "ALL") variables.status = status;
     if (year && !isNaN(year)) variables.seasonYear = year;
     if (season && season !== "ALL") variables.season = season;
+    if (minScore && !isNaN(minScore) && minScore > 0) {
+      variables.averageScore_greater = Math.max(0, Math.min(99, minScore * 10 - 1));
+    }
+    if (startYear && !isNaN(startYear)) {
+      variables.startDate_greater = startYear * 1e4;
+    }
+    if (endYear && !isNaN(endYear)) {
+      variables.startDate_lesser = endYear * 1e4 + 1231;
+    }
     const data = await this.query(gql, variables);
     const items = data?.Page?.media || [];
     const total = data?.Page?.pageInfo?.total || items.length;
@@ -1920,7 +2059,7 @@ function formatAnimeItem(item) {
     description: item.description || "",
     year: item.releaseYear || item.seasonYear || 2024,
     season: item.season,
-    episodes: typeof item.totalEpisodes === "number" && item.totalEpisodes > 0 ? item.totalEpisodes : typeof item.episodes === "number" && item.episodes > 0 ? item.episodes : Array.isArray(item.episodes) && item.episodes.length > 0 ? item.episodes.length : 12,
+    episodes: item.status === "NOT_YET_RELEASED" ? typeof item.episodes === "number" && item.episodes > 0 ? item.episodes : 0 : typeof item.totalEpisodes === "number" && item.totalEpisodes > 0 ? item.totalEpisodes : typeof item.episodes === "number" && item.episodes > 0 ? item.episodes : Array.isArray(item.episodes) && item.episodes.length > 0 ? item.episodes.length : 0,
     duration: item.duration || 24,
     countryOfOrigin: item.countryOfOrigin || "JP",
     rating: roundedRating,
@@ -1931,8 +2070,10 @@ function formatAnimeItem(item) {
     genres,
     studios,
     ageRating: "PG-13",
-    subAvailable: true,
-    dubAvailable: true,
+    latestEpisode: item.nextAiringEpisode?.episode && item.nextAiringEpisode.episode > 1 ? item.nextAiringEpisode.episode - 1 : void 0,
+    nextAiring: item.nextAiringEpisode || void 0,
+    subAvailable: item.status !== "NOT_YET_RELEASED",
+    dubAvailable: item.status !== "NOT_YET_RELEASED" && Boolean(item.isEnglishDubbed || item.popularity && item.popularity > 25e3),
     isTrending: Boolean(item.isTrending),
     isPopular: Boolean(item.isPopular),
     isTopRated: Boolean(item.isTopRated),
@@ -2174,30 +2315,158 @@ animeRouter.get("/genre/:genre", cacheResponse(600), async (req, res) => {
     return res.json({ items: [], total: 0, hasNextPage: false });
   }
 });
+animeRouter.get("/most-favorite", cacheResponse(600), async (req, res) => {
+  const page = sanitizeNumber(req.query.page, 1, 100, 1);
+  const perPage = sanitizeNumber(req.query.perPage, 1, 50, 18);
+  try {
+    const items = await AniListService.getMostFavorite(page, perPage);
+    if (items && items.length > 0) {
+      return res.json({ items: items.map(formatAnimeItem) });
+    }
+  } catch (err) {
+    console.warn("[Most Favorite Route] Live AniList fetch notice:", err.message);
+  }
+  try {
+    const dbItems = await prisma.anime.findMany({
+      take: perPage,
+      skip: (page - 1) * perPage,
+      orderBy: { averageScore: "desc" }
+    });
+    return res.json({ items: dbItems.map(formatAnimeItem) });
+  } catch {
+    return res.json({ items: [] });
+  }
+});
+animeRouter.get("/latest-completed", cacheResponse(600), async (req, res) => {
+  const page = sanitizeNumber(req.query.page, 1, 100, 1);
+  const perPage = sanitizeNumber(req.query.perPage, 1, 50, 18);
+  try {
+    const items = await AniListService.getLatestCompleted(page, perPage);
+    if (items && items.length > 0) {
+      return res.json({ items: items.map(formatAnimeItem) });
+    }
+  } catch (err) {
+    console.warn("[Latest Completed Route] Live AniList fetch notice:", err.message);
+  }
+  try {
+    const dbItems = await prisma.anime.findMany({
+      where: { status: "FINISHED" },
+      take: perPage,
+      skip: (page - 1) * perPage,
+      orderBy: { updatedAt: "desc" }
+    });
+    return res.json({ items: dbItems.map(formatAnimeItem) });
+  } catch {
+    return res.json({ items: [] });
+  }
+});
+animeRouter.get("/recently-added", cacheResponse(600), async (req, res) => {
+  const page = sanitizeNumber(req.query.page, 1, 100, 1);
+  const perPage = sanitizeNumber(req.query.perPage, 1, 50, 18);
+  try {
+    const items = await AniListService.getRecentlyAdded(page, perPage);
+    if (items && items.length > 0) {
+      return res.json({ items: items.map(formatAnimeItem) });
+    }
+  } catch (err) {
+    console.warn("[Recently Added Route] Live AniList fetch notice:", err.message);
+  }
+  try {
+    const dbItems = await prisma.anime.findMany({
+      take: perPage,
+      skip: (page - 1) * perPage,
+      orderBy: { createdAt: "desc" }
+    });
+    return res.json({ items: dbItems.map(formatAnimeItem) });
+  } catch {
+    return res.json({ items: [] });
+  }
+});
+animeRouter.get("/random", async (_req, res) => {
+  try {
+    const randomPage = Math.floor(Math.random() * 12) + 1;
+    const items = await AniListService.getPopular(randomPage, 20);
+    if (items && items.length > 0) {
+      const picked = items[Math.floor(Math.random() * items.length)];
+      return res.json({ anime: formatAnimeItem(picked) });
+    }
+  } catch (err) {
+    console.warn("[Random Route] AniList fallback notice:", err.message);
+  }
+  try {
+    const dbCount = await prisma.anime.count();
+    if (dbCount > 0) {
+      const skip = Math.floor(Math.random() * dbCount);
+      const picked = await prisma.anime.findFirst({ skip });
+      if (picked) {
+        return res.json({ anime: formatAnimeItem(picked) });
+      }
+    }
+  } catch {
+  }
+  return res.status(404).json({ error: "No random anime available" });
+});
 animeRouter.get("/search", searchRateLimiter, cacheResponse(120), async (req, res) => {
   try {
     const q = sanitizeString(req.query.q, 100);
-    const genre = req.query.genre ? sanitizeString(req.query.genre, 50) : void 0;
+    const genre = req.query.genre ? sanitizeString(req.query.genre, 100) : void 0;
+    const genresRaw = req.query.genres ? sanitizeString(req.query.genres, 250) : void 0;
+    const genres = genresRaw ? genresRaw.split(",").map((g) => g.trim()).filter(Boolean) : void 0;
     const format = req.query.format ? sanitizeString(req.query.format, 20) : void 0;
     const status = req.query.status ? sanitizeString(req.query.status, 30) : void 0;
     const year = req.query.year ? sanitizeNumber(req.query.year, 1960, 2030, void 0) : void 0;
+    const startYear = req.query.startYear ? sanitizeNumber(req.query.startYear, 1960, 2030, void 0) : void 0;
+    const endYear = req.query.endYear ? sanitizeNumber(req.query.endYear, 1960, 2030, void 0) : void 0;
+    const minScore = req.query.minScore ? sanitizeNumber(req.query.minScore, 1, 10, void 0) : void 0;
     const season = req.query.season ? sanitizeString(req.query.season, 20) : void 0;
+    const language = req.query.language ? sanitizeString(req.query.language, 20) : void 0;
+    const az = req.query.az ? sanitizeString(req.query.az, 10) : void 0;
     const sort = req.query.sort ? sanitizeString(req.query.sort, 30) : void 0;
     const page = sanitizeNumber(req.query.page, 1, 100, 1);
     const perPage = sanitizeNumber(req.query.perPage, 1, 50, 24);
+    const effectiveQuery = q || (az && /^[A-Z]$/i.test(az) ? az : void 0);
     const result = await AniListService.search({
-      query: q,
+      query: effectiveQuery,
       genre,
+      genres,
       format,
       status,
       year,
+      startYear,
+      endYear,
+      minScore,
       season,
-      sort,
+      sort: az && !sort ? "title" : sort,
       page,
       perPage
     });
+    let formatted = result.items.map(formatAnimeItem);
+    if (az && az !== "ALL") {
+      if (az === "0-9") {
+        const numericFiltered = formatted.filter(
+          (item) => /^[0-9]/.test((item.title.english || item.title.romaji || "").trim())
+        );
+        if (numericFiltered.length > 0) formatted = numericFiltered;
+      } else if (/^[A-Z]$/i.test(az)) {
+        const letter = az.toUpperCase();
+        const exactPrefix = formatted.filter(
+          (item) => (item.title.english || item.title.romaji || "").trim().toUpperCase().startsWith(letter)
+        );
+        if (exactPrefix.length > 0) formatted = exactPrefix;
+      }
+    }
+    if (language && language !== "ALL") {
+      const langUpper = language.toUpperCase();
+      if (langUpper === "DUB") {
+        formatted = formatted.filter((item) => item.dubAvailable);
+      } else if (langUpper === "HINDI") {
+        formatted = formatted.filter((item) => item.isHindiDubbed || item.dubAvailable);
+      } else if (langUpper === "SUB") {
+        formatted = formatted.filter((item) => item.subAvailable);
+      }
+    }
     return res.json({
-      items: result.items.map(formatAnimeItem),
+      items: formatted,
       total: result.total,
       hasNextPage: result.hasNextPage
     });

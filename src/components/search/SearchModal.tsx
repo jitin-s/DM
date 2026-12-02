@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, X, Flame, Clock, ArrowRight, Star, Loader2 } from 'lucide-react';
+import { Search, X, Flame, Clock, ArrowRight, Star, Loader2, SlidersHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { AnimeItem } from '../../types/anime';
 import { Badge } from '../ui/Badge';
+import { usePreferences } from '../../context/PreferencesContext';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -25,6 +26,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<AnimeItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(-1);
+  const { getDisplayTitle } = usePreferences();
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('devilmotion_recent_searches');
@@ -86,7 +89,14 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
         .searchAnime({ q: trimmed, perPage: 8 })
         .then(res => {
           if (!controller.signal.aborted) {
-            setResults(res.items || []);
+            const seen = new Set<string>();
+            const deduped = (res.items || []).filter(item => {
+              if (seen.has(item.id)) return false;
+              seen.add(item.id);
+              return true;
+            });
+            setResults(deduped);
+            setSelectedIndex(-1);
           }
         })
         .catch(err => {
@@ -135,6 +145,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (selectedIndex >= 0 && results[selectedIndex]) {
+      handleSelectAnime(results[selectedIndex]);
+      return;
+    }
     if (query.trim()) {
       saveRecent(query.trim());
       navigate(`/search?q=${encodeURIComponent(query.trim())}`);
@@ -142,8 +156,19 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
     }
   };
 
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (results.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex(prev => (prev + 1) % results.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex(prev => (prev <= 0 ? results.length - 1 : prev - 1));
+    }
+  };
+
   const handleSelectAnime = (anime: AnimeItem) => {
-    const primaryTitle = anime.title?.english || anime.title?.romaji || anime.title?.native || 'Anime';
+    const primaryTitle = getDisplayTitle(anime.title, 'Anime');
     saveRecent(primaryTitle);
     navigate(`/anime/${anime.id}`);
     onClose();
@@ -152,7 +177,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/80 backdrop-blur-md transition-all duration-300">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/80 backdrop-blur-md transition-all duration-200 animate-fade-in"
+    >
       <div
         className="w-full max-w-2xl bg-[#0F0F13] border border-white/10 rounded-2xl shadow-2xl shadow-black overflow-hidden flex flex-col"
         onClick={e => e.stopPropagation()}
@@ -169,22 +197,35 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
             type="text"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="Summon anime title, movie, genre, studio from the archives..."
-            className="w-full bg-transparent text-white placeholder-[#646478] text-base focus:outline-none"
+            onKeyDown={handleInputKeyDown}
+            placeholder="Search anime title, movie, genre..."
+            className="w-full bg-transparent text-white placeholder-[#646478] text-sm sm:text-base focus:outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="p-1 text-[#9E9EB2] hover:text-white mr-2 rounded hover:bg-white/10 cursor-pointer"
+              aria-label="Clear search"
+              className="p-1 text-[#9E9EB2] hover:text-white mr-1.5 rounded hover:bg-white/10 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           )}
           <button
             type="button"
+            onClick={() => {
+              navigate('/filter');
+              onClose();
+            }}
+            className="text-xs px-2.5 py-1 rounded-lg bg-[#F01428]/15 hover:bg-[#F01428] text-[#FF4D61] hover:text-white font-bold transition-colors mr-2 flex items-center gap-1 cursor-pointer shrink-0"
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            <span>Filter</span>
+          </button>
+          <button
+            type="button"
             onClick={onClose}
-            className="text-xs px-2 py-1 rounded bg-white/10 text-[#9E9EB2] hover:text-white transition-colors cursor-pointer"
+            className="text-xs px-2 py-1 rounded bg-white/10 text-[#9E9EB2] hover:text-white transition-colors cursor-pointer shrink-0"
           >
             ESC
           </button>
@@ -214,15 +255,19 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {results.map(anime => {
-                    const title = anime.title?.english || anime.title?.romaji || anime.title?.native || 'Untitled Anime';
+                  {results.map((anime, idx) => {
+                    const title = getDisplayTitle(anime.title, 'Untitled Anime');
                     const cover = anime.coverImage?.medium || anime.coverImage?.large || '/logo_cropped.png';
 
                     return (
                       <div
                         key={anime.id}
                         onClick={() => handleSelectAnime(anime)}
-                        className="flex items-center gap-3 p-2 rounded-xl hover:bg-[#1C1C26] transition-colors cursor-pointer group border border-transparent hover:border-white/5"
+                        className={`flex items-center gap-3 p-2 rounded-xl transition-colors cursor-pointer group border ${
+                          idx === selectedIndex
+                            ? 'bg-[#F01428]/15 border-[#F01428]/40'
+                            : 'hover:bg-[#1C1C26] border-transparent hover:border-white/5'
+                        }`}
                       >
                         <img
                           src={cover}

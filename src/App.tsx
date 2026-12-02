@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { WatchlistProvider } from './context/WatchlistContext';
+import { PreferencesProvider } from './context/PreferencesContext';
 import { NavigationLoadingProvider } from './context/NavigationLoadingContext';
 import { Layout } from './components/layout/Layout';
 import { ScrollToTop } from './components/common/ScrollToTop';
@@ -41,28 +42,37 @@ const NotFoundPage: React.FC = () => (
 export const App: React.FC = () => {
   return (
     <ErrorBoundary>
-      <WatchlistProvider>
-        <BrowserRouter>
-          <NavigationLoadingProvider>
-            <ScrollToTop />
-            <Routes>
-              <Route path="/" element={<Layout />}>
+      <PreferencesProvider>
+        <WatchlistProvider>
+          <BrowserRouter>
+            <NavigationLoadingProvider>
+              <ScrollToTop />
+              <Routes>
+                <Route path="/" element={<Layout />}>
+                  <Route
+                    index
+                    element={
+                      <Suspense fallback={<PageLoadingFallback />}>
+                        <HomePage />
+                      </Suspense>
+                    }
+                  />
                 <Route
-                  index
+                  path="anime"
                   element={
                     <Suspense fallback={<PageLoadingFallback />}>
-                      <HomePage />
+                      <AnimeCatalogPage />
                     </Suspense>
                   }
                 />
-              <Route
-                path="anime"
-                element={
-                  <Suspense fallback={<PageLoadingFallback />}>
-                    <AnimeCatalogPage />
-                  </Suspense>
-                }
-              />
+                <Route
+                  path="filter"
+                  element={
+                    <Suspense fallback={<PageLoadingFallback />}>
+                      <AnimeCatalogPage />
+                    </Suspense>
+                  }
+                />
               <Route
                 path="anime/:id"
                 element={
@@ -141,11 +151,12 @@ export const App: React.FC = () => {
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>
-          <Analytics />
-          <SpeedInsights />
-          </NavigationLoadingProvider>
-        </BrowserRouter>
-      </WatchlistProvider>
+            <Analytics />
+            <SpeedInsights />
+            </NavigationLoadingProvider>
+          </BrowserRouter>
+        </WatchlistProvider>
+      </PreferencesProvider>
     </ErrorBoundary>
   );
 };

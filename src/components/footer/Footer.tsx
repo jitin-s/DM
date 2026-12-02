@@ -1,15 +1,38 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Flame, Shield, Tv, MessageSquare } from 'lucide-react';
+import { AZ_LETTERS } from '../../constants/animeConstants';
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="bg-[#050507] border-t border-white/[0.08] pt-16 pb-12 mt-20 relative overflow-hidden">
+    <footer className="bg-[#050507] border-t border-white/[0.08] pt-12 pb-12 mt-16 relative overflow-hidden">
       {/* Decorative top red glow */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3/4 h-[1px] bg-gradient-to-r from-transparent via-[#F01428]/50 to-transparent" />
       <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-96 h-24 bg-[#F01428]/10 blur-3xl pointer-events-none rounded-full" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+        {/* A-Z Quick Jump Directory Bar (HiAnime-inspired discovery) */}
+        <div className="pb-8 mb-10 border-b border-white/[0.08]">
+          <div className="flex flex-wrap items-center gap-3 mb-3">
+            <span className="text-sm font-black text-white font-heading tracking-wide">A-Z LIST</span>
+            <span className="text-xs text-[#646478]">|</span>
+            <span className="text-xs text-[#9E9EB2]">
+              Searching anime order by alphabet name A to Z.
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {AZ_LETTERS.map(letter => (
+              <Link
+                key={letter}
+                to={letter === 'All' ? '/filter' : `/filter?az=${encodeURIComponent(letter)}`}
+                className="px-2.5 py-1 rounded-lg bg-[#14141C] hover:bg-[#F01428] text-xs font-bold text-[#C8C8D8] hover:text-white border border-white/[0.06] transition-colors"
+              >
+                {letter}
+              </Link>
+            ))}
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 pb-12 border-b border-white/[0.08]">
           {/* Brand Column */}
           <div className="lg:col-span-2 space-y-4">

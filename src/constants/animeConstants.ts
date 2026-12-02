@@ -13,6 +13,56 @@ export const GENRES_LIST = [
   { name: 'Slice of Life', count: 680, icon: 'Coffee', color: '#14B8A6', banner: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21087-sHb9zUZFsHe1.jpg' },
 ];
 
+// Official AniList top-level Genres + Popular Themes/Demographics (supported via genre_in / tag_in)
+export const ALL_ANIME_GENRES: Array<{ name: string; color: string; isTag?: boolean }> = [
+  { name: 'Action', color: '#EF4444' },
+  { name: 'Adventure', color: '#F97316' },
+  { name: 'Comedy', color: '#EAB308' },
+  { name: 'Drama', color: '#A855F7' },
+  { name: 'Fantasy', color: '#8B5CF6' },
+  { name: 'Romance', color: '#EC4899' },
+  { name: 'Horror', color: '#DC2626' },
+  { name: 'Mystery', color: '#6366F1' },
+  { name: 'Psychological', color: '#F43F5E' },
+  { name: 'Thriller', color: '#E11D48' },
+  { name: 'Sci-Fi', color: '#06B6D4' },
+  { name: 'Slice of Life', color: '#14B8A6' },
+  { name: 'Sports', color: '#10B981' },
+  { name: 'Supernatural', color: '#F01428' },
+  { name: 'Mecha', color: '#3B82F6' },
+  { name: 'Music', color: '#D946EF' },
+  { name: 'Mahou Shoujo', color: '#FB7185' },
+  { name: 'Ecchi', color: '#F472B6' },
+  // Themes & Demographics (mapped cleanly to AniList tags on backend)
+  { name: 'Isekai', color: '#C084FC', isTag: true },
+  { name: 'Martial Arts', color: '#FB923C', isTag: true },
+  { name: 'Historical', color: '#D97706', isTag: true },
+  { name: 'School', color: '#38BDF8', isTag: true },
+  { name: 'Shounen', color: '#F87171', isTag: true },
+  { name: 'Shoujo', color: '#F472B6', isTag: true },
+  { name: 'Seinen', color: '#94A3B8', isTag: true },
+  { name: 'Josei', color: '#E879F9', isTag: true },
+  { name: 'Reincarnation', color: '#A78BFA', isTag: true },
+  { name: 'Super Power', color: '#FBBF24', isTag: true },
+  { name: 'Magic', color: '#818CF8', isTag: true },
+  { name: 'Demons', color: '#EF4444', isTag: true },
+  { name: 'Vampire', color: '#BE123C', isTag: true },
+  { name: 'Military', color: '#64748B', isTag: true },
+  { name: 'Survival', color: '#22C55E', isTag: true },
+  { name: 'Detective', color: '#60A5FA', isTag: true },
+  { name: 'Time Manipulation', color: '#2DD4BF', isTag: true },
+  { name: 'Video Games', color: '#34D399', isTag: true },
+  { name: 'Space', color: '#38BDF8', isTag: true },
+  { name: 'Samurai', color: '#F97316', isTag: true },
+  { name: 'Cyberpunk', color: '#06B6D4', isTag: true },
+];
+
+export const AZ_LETTERS = [
+  'All', '0-9',
+  'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
+  'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+];
+
 export function getScheduleDays() {
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const shortDays = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];

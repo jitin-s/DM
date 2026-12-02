@@ -132,6 +132,48 @@ export const api = {
     }
   },
 
+  async getMostFavorite(page = 1, perPage = 18): Promise<AnimeItem[]> {
+    try {
+      const data = await cachedFetchJson<any>(`${API_BASE}/anime/most-favorite?page=${page}&perPage=${perPage}`, 180);
+      return Array.isArray(data.items) ? data.items : [];
+    } catch (err) {
+      console.warn('Failed to fetch most favorite anime:', err);
+      return [];
+    }
+  },
+
+  async getLatestCompleted(page = 1, perPage = 18): Promise<AnimeItem[]> {
+    try {
+      const data = await cachedFetchJson<any>(`${API_BASE}/anime/latest-completed?page=${page}&perPage=${perPage}`, 180);
+      return Array.isArray(data.items) ? data.items : [];
+    } catch (err) {
+      console.warn('Failed to fetch latest completed anime:', err);
+      return [];
+    }
+  },
+
+  async getRecentlyAdded(page = 1, perPage = 18): Promise<AnimeItem[]> {
+    try {
+      const data = await cachedFetchJson<any>(`${API_BASE}/anime/recently-added?page=${page}&perPage=${perPage}`, 180);
+      return Array.isArray(data.items) ? data.items : [];
+    } catch (err) {
+      console.warn('Failed to fetch recently added anime:', err);
+      return [];
+    }
+  },
+
+  async getRandomAnime(): Promise<AnimeItem | null> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/anime/random?_=${Date.now()}`, {}, 8000);
+      if (!res.ok) throw new Error('Random fetch failed');
+      const data = await res.json();
+      return data.anime || null;
+    } catch (err) {
+      console.warn('Failed to fetch random anime:', err);
+      return null;
+    }
+  },
+
   async getHindiDubbed(page = 1, perPage = 18): Promise<AnimeItem[]> {
     try {
       const data = await cachedFetchJson<any>(`${API_BASE}/anime/dubbed/hindi?page=${page}&perPage=${perPage}`, 300);
@@ -182,10 +224,16 @@ export const api = {
   async searchAnime(params: {
     q?: string;
     genre?: string;
+    genres?: string[];
     format?: string;
     status?: string;
     year?: number;
+    startYear?: number;
+    endYear?: number;
+    minScore?: number;
     season?: string;
+    language?: string;
+    az?: string;
     sort?: string;
     page?: number;
     perPage?: number;
@@ -194,10 +242,16 @@ export const api = {
       const queryParams = new URLSearchParams();
       if (params.q) queryParams.set('q', params.q);
       if (params.genre) queryParams.set('genre', params.genre);
+      if (params.genres && params.genres.length > 0) queryParams.set('genres', params.genres.join(','));
       if (params.format) queryParams.set('format', params.format);
       if (params.status) queryParams.set('status', params.status);
       if (params.year) queryParams.set('year', params.year.toString());
+      if (params.startYear) queryParams.set('startYear', params.startYear.toString());
+      if (params.endYear) queryParams.set('endYear', params.endYear.toString());
+      if (params.minScore) queryParams.set('minScore', params.minScore.toString());
       if (params.season) queryParams.set('season', params.season);
+      if (params.language) queryParams.set('language', params.language);
+      if (params.az) queryParams.set('az', params.az);
       if (params.sort) queryParams.set('sort', params.sort);
       if (params.page) queryParams.set('page', params.page.toString());
       if (params.perPage) queryParams.set('perPage', params.perPage.toString());

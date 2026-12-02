@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useWatchlist } from '../context/WatchlistContext';
+import { usePreferences } from '../context/PreferencesContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EpisodeCard } from '../components/cards/EpisodeCard';
@@ -31,6 +32,7 @@ export const AnimeDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { isInWatchlist, toggleWatchlist } = useWatchlist();
+  const { getDisplayTitle } = usePreferences();
   const { triggerLoading, dismissLoading } = useNavigationLoading();
   const [activeTab, setActiveTab] = useState<'episodes' | 'seasons' | 'characters' | 'overview' | 'related'>('episodes');
   const [copied, setCopied] = useState(false);
@@ -160,6 +162,19 @@ export const AnimeDetailsPage: React.FC = () => {
 
       {/* 2. Main Details Floating Header */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-44 sm:-mt-56 relative z-10">
+        {/* Breadcrumb */}
+        <nav className="flex items-center gap-2 text-xs text-[#C4C4D4] mb-4 drop-shadow">
+          <Link to="/" className="hover:text-white transition-colors">Home</Link>
+          <span>•</span>
+          <Link to={`/filter?format=${anime.format || 'TV'}`} className="hover:text-white transition-colors">
+            {anime.format || 'TV'}
+          </Link>
+          <span>•</span>
+          <span className="text-white font-semibold truncate max-w-[220px] sm:max-w-md">
+            {getDisplayTitle(anime.title)}
+          </span>
+        </nav>
+
         <div className="flex flex-col md:flex-row gap-8 items-start">
           {/* Poster Box */}
           <div className="w-48 sm:w-60 md:w-64 shrink-0 mx-auto md:mx-0">
@@ -179,22 +194,35 @@ export const AnimeDetailsPage: React.FC = () => {
 
             {/* Quick Action buttons */}
             <div className="mt-4 flex flex-col gap-2">
-              <Button
-                variant="primary"
-                size="lg"
-                fullWidth
-                icon={<Play className="w-5 h-5 fill-white" />}
-                onClick={() => {
-                  triggerLoading(
-                    `Summoning ${anime.title.english || anime.title.romaji}...`,
-                    'Entering DevilMotion Streaming Chamber in Ultra HD...'
-                  );
-                  navigate(`/watch/${anime.id || anime.anilistId}?ep=1`);
-                }}
-                className="glow-red"
-              >
-                Summon & Watch Ep 1
-              </Button>
+              {anime.status !== 'NOT_YET_RELEASED' ? (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  icon={<Play className="w-5 h-5 fill-white" />}
+                  onClick={() => {
+                    const displayTitle = getDisplayTitle(anime.title);
+                    triggerLoading(
+                      `Summoning ${displayTitle}...`,
+                      'Entering DevilMotion Streaming Chamber in Ultra HD...'
+                    );
+                    navigate(`/watch/${anime.id || anime.anilistId}?ep=1`);
+                  }}
+                  className="glow-red"
+                >
+                  Watch Ep 1 Now
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  fullWidth
+                  disabled
+                  icon={<Calendar className="w-5 h-5 text-[#9E9EB2]" />}
+                >
+                  Upcoming Release ({anime.year || 'TBA'})
+                </Button>
+              )}
 
               {/* Adsterra Smartlink 4K VIP Trigger */}
               <AdsterraSmartlinkButton
@@ -231,7 +259,7 @@ export const AnimeDetailsPage: React.FC = () => {
                 {anime.title?.native} • {anime.title?.romaji}
               </p>
               <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-white font-heading leading-tight">
-                {anime.title?.english || anime.title?.romaji}
+                {getDisplayTitle(anime.title)}
               </h1>
             </div>
 

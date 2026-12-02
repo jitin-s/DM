@@ -88,6 +88,45 @@ const MEDIA_FIELDS = `
   }
 `;
 
+const OFFICIAL_ANILIST_GENRES = new Set([
+  'Action',
+  'Adventure',
+  'Comedy',
+  'Drama',
+  'Ecchi',
+  'Fantasy',
+  'Horror',
+  'Mahou Shoujo',
+  'Mecha',
+  'Music',
+  'Mystery',
+  'Psychological',
+  'Romance',
+  'Sci-Fi',
+  'Slice of Life',
+  'Sports',
+  'Supernatural',
+  'Thriller',
+]);
+
+function partitionGenresAndTags(inputs: string[]): { genreList: string[]; tagList: string[] } {
+  const genreList: string[] = [];
+  const tagList: string[] = [];
+  for (const raw of inputs) {
+    const val = raw.trim();
+    if (!val || val === 'ALL') continue;
+    const matchedOfficial = Array.from(OFFICIAL_ANILIST_GENRES).find(
+      g => g.toLowerCase() === val.toLowerCase()
+    );
+    if (matchedOfficial) {
+      genreList.push(matchedOfficial);
+    } else {
+      tagList.push(val);
+    }
+  }
+  return { genreList, tagList };
+}
+
 export class AniListService {
   private static queryCache = new Map<string, { data: any; expiry: number }>();
   private static readonly CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutes in-memory cache
@@ -271,7 +310,64 @@ export class AniListService {
   }
 
   /**
-   * Fetch Anime By Genre with sorting and pagination
+   * Fetch Most Favorite Anime (Community Favorites)
+   */
+  static async getMostFavorite(page = 1, perPage = 18): Promise<AniListMedia[]> {
+    const gql = `
+      query ($page: Int, $perPage: Int) {
+        Page(page: $page, perPage: $perPage) {
+          media(type: ANIME, sort: [FAVOURITES_DESC], isAdult: false) {
+            ${MEDIA_FIELDS}
+          }
+        }
+      }
+    `;
+    const data = await this.query(gql, { page, perPage });
+    const items = data?.Page?.media || [];
+    this.cacheAnimeList(items).catch(() => {});
+    return items;
+  }
+
+  /**
+   * Fetch Latest Completed Anime
+   */
+  static async getLatestCompleted(page = 1, perPage = 18): Promise<AniListMedia[]> {
+    const gql = `
+      query ($page: Int, $perPage: Int) {
+        Page(page: $page, perPage: $perPage) {
+          media(type: ANIME, status: FINISHED, sort: [END_DATE_DESC, POPULARITY_DESC], isAdult: false) {
+            ${MEDIA_FIELDS}
+          }
+        }
+      }
+    `;
+    const data = await this.query(gql, { page, perPage });
+    const items = data?.Page?.media || [];
+    this.cacheAnimeList(items).catch(() => {});
+    return items;
+  }
+
+  /**
+   * Fetch Recently Added Anime (Newest Entries)
+   */
+  static async getRecentlyAdded(page = 1, perPage = 18): Promise<AniListMedia[]> {
+    const gql = `
+      query ($page: Int, $perPage: Int) {
+        Page(page: $page, perPage: $perPage) {
+          media(type: ANIME, sort: [START_DATE_DESC, POPULARITY_DESC], status_in: [RELEASING, FINISHED], isAdult: false) {
+            ${MEDIA_FIELDS}
+          }
+        }
+      }
+    `;
+    const data = await this.query(gql, { page, perPage });
+    const items = data?.Page?.media || [];
+    this.cacheAnimeList(items).catch(() => {});
+    return items;
+  }
+
+  /**
+   * Fetch Anime By Genre or Theme Tag with sorting and pagination
    */
   static async getByGenre(
     genre: string,
@@ -282,17 +378,21 @@ export class AniListService {
     let sortOption = 'POPULARITY_DESC';
     if (sort === 'rating') sortOption = 'SCORE_DESC';
     else if (sort === 'newest') sortOption = 'START_DATE_DESC';
-    else if (sort === 'title') sortOption = 'TITLE_ENGLISH_DESC';
+    else if (sort === 'title') sortOption = 'TITLE_ENGLISH';
+    else if (sort === 'trending') sortOption = 'TRENDING_DESC';
+    else if (sort === 'favorites') sortOption = 'FAVOURITES_DESC';
     else if (sort === 'popular') sortOption = 'POPULARITY_DESC';
 
+    const { genreList, tagList } = partitionGenresAndTags([genre]);
+
     const gql = `
-      query ($page: Int, $perPage: Int, $genre: String, $sort: [MediaSort]) {
+      query ($page: Int, $perPage: Int, $genre_in: [String], $tag_in: [String], $sort: [MediaSort]) {
         Page(page: $page, perPage: $perPage) {
           pageInfo {
             total
             hasNextPage
           }
-          media(type: ANIME, genre: $genre, sort: $sort, isAdult: false) {
+          media(type: ANIME, genre_in: $genre_in, tag_in: $tag_in, sort: $sort, isAdult: false) {
             ${MEDIA_FIELDS}
           }
         }
@@ -301,7 +401,8 @@ export class AniListService {
     const data = await this.query(gql, {
       page,
       perPage,
-      genre: genre && genre !== 'ALL' ? genre : undefined,
+      genre_in: genreList.length > 0 ? genreList : undefined,
+      tag_in: tagList.length > 0 ? tagList : undefined,
       sort: [sortOption],
     });
     const items = data?.Page?.media || [];
@@ -332,14 +433,18 @@ export class AniListService {
   }
 
   /**
-   * Search Anime with full filters
+   * Search Anime with complete advanced filters (multi-genre/tag, score, date range, sorting)
    */
   static async search(params: {
     query?: string;
     genre?: string;
+    genres?: string[];
     format?: string;
     status?: string;
     year?: number;
+    startYear?: number;
+    endYear?: number;
+    minScore?: number;
     season?: string;
     sort?: string;
     page?: number;
@@ -348,25 +453,53 @@ export class AniListService {
     const {
       query,
       genre,
+      genres,
       format,
       status,
       year,
+      startYear,
+      endYear,
+      minScore,
       season,
       sort,
       page = 1,
-      perPage = 20,
+      perPage = 24,
     } = params;
 
     let sortOption: string | undefined = undefined;
     if (sort === 'trending') sortOption = 'TRENDING_DESC';
     else if (sort === 'rating') sortOption = 'SCORE_DESC';
     else if (sort === 'newest') sortOption = 'START_DATE_DESC';
-    else if (sort === 'title') sortOption = 'TITLE_ENGLISH_DESC';
+    else if (sort === 'updated') sortOption = 'UPDATED_AT_DESC';
+    else if (sort === 'favorites') sortOption = 'FAVOURITES_DESC';
+    else if (sort === 'episodes') sortOption = 'EPISODES_DESC';
+    else if (sort === 'recently_added') sortOption = 'ID_DESC';
+    else if (sort === 'title') sortOption = 'TITLE_ENGLISH';
     else if (sort === 'popularity') sortOption = 'POPULARITY_DESC';
     else if (!query?.trim()) sortOption = 'POPULARITY_DESC';
 
+    const combinedGenres = [
+      ...(genres || []),
+      ...(genre && genre !== 'ALL' ? genre.split(',') : []),
+    ];
+    const { genreList, tagList } = partitionGenresAndTags(combinedGenres);
+
     const gql = `
-      query ($page: Int, $perPage: Int, $search: String, $genre: String, $format: MediaFormat, $status: MediaStatus, $seasonYear: Int, $season: MediaSeason, $sort: [MediaSort]) {
+      query (
+        $page: Int,
+        $perPage: Int,
+        $search: String,
+        $genre_in: [String],
+        $tag_in: [String],
+        $format: MediaFormat,
+        $status: MediaStatus,
+        $seasonYear: Int,
+        $season: MediaSeason,
+        $averageScore_greater: Int,
+        $startDate_greater: FuzzyDateInt,
+        $startDate_lesser: FuzzyDateInt,
+        $sort: [MediaSort]
+      ) {
         Page(page: $page, perPage: $perPage) {
           pageInfo {
             total
@@ -375,11 +508,15 @@ export class AniListService {
           media(
             type: ANIME,
             search: $search,
-            genre: $genre,
+            genre_in: $genre_in,
+            tag_in: $tag_in,
             format: $format,
             status: $status,
             seasonYear: $seasonYear,
             season: $season,
+            averageScore_greater: $averageScore_greater,
+            startDate_greater: $startDate_greater,
+            startDate_lesser: $startDate_lesser,
             sort: $sort,
             isAdult: false
           ) {
@@ -395,13 +532,23 @@ export class AniListService {
     };
 
     if (sortOption) variables.sort = [sortOption];
-
     if (query?.trim()) variables.search = query.trim();
-    if (genre && genre !== 'ALL') variables.genre = genre;
+    if (genreList.length > 0) variables.genre_in = genreList;
+    if (tagList.length > 0) variables.tag_in = tagList;
     if (format && format !== 'ALL') variables.format = format;
     if (status && status !== 'ALL') variables.status = status;
     if (year && !isNaN(year)) variables.seasonYear = year;
     if (season && season !== 'ALL') variables.season = season;
+    if (minScore && !isNaN(minScore) && minScore > 0) {
+      // AniList averageScore is 0-100; e.g., minScore=8 -> averageScore_greater=79
+      variables.averageScore_greater = Math.max(0, Math.min(99, minScore * 10 - 1));
+    }
+    if (startYear && !isNaN(startYear)) {
+      variables.startDate_greater = startYear * 10000;
+    }
+    if (endYear && !isNaN(endYear)) {
+      variables.startDate_lesser = endYear * 10000 + 1231;
+    }
 
     const data = await this.query(gql, variables);
     const items = data?.Page?.media || [];

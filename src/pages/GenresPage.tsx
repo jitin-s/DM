@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Layers, Loader2 } from 'lucide-react';
-import { GENRES_LIST } from '../constants/animeConstants';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Layers, Loader2, SlidersHorizontal, Home } from 'lucide-react';
+import { ALL_ANIME_GENRES } from '../constants/animeConstants';
 import { api } from '../services/api';
 import { AnimeItem } from '../types/anime';
 import { AnimeCard } from '../components/cards/AnimeCard';
@@ -132,40 +132,57 @@ export const GenresPage: React.FC = () => {
   };
 
   return (
-    <div className="pt-24 sm:pt-28 pb-16 min-h-screen">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="pt-20 sm:pt-24 pb-16 min-h-screen">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Breadcrumb */}
+        <nav className="flex items-center gap-2 text-xs text-[#9E9EB2] mb-4">
+          <Link to="/" className="hover:text-white inline-flex items-center gap-1 transition-colors">
+            <Home className="w-3.5 h-3.5 text-[#F01428]" /> Home
+          </Link>
+          <span>•</span>
+          <span className="text-white font-semibold">Genres</span>
+          <span>•</span>
+          <span className="text-[#FF4D61] font-semibold">{selectedGenre}</span>
+        </nav>
+
         {/* Header */}
-        <div className="mb-8 pb-6 border-b border-white/[0.08]">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F01428] mb-1 font-display">
-            <Layers className="w-3.5 h-3.5" /> Categories
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 pb-5 border-b border-white/[0.08]">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#F01428] mb-1 font-display">
+              <Layers className="w-3.5 h-3.5" /> Complete Genre Index
+            </div>
+            <h1 className="text-2xl sm:text-4xl font-black text-white font-heading">
+              Explore by Genre
+            </h1>
+            <p className="text-xs sm:text-sm text-[#9E9EB2] mt-1">
+              Select any genre or theme below, or combine multiple genres in the Advanced Filter.
+            </p>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black text-white font-heading">
-            Explore by Genre
-          </h1>
-          <p className="text-sm text-[#9E9EB2] mt-1">
-            Dive into specialized anime themes from intense dark supernatural action to wholesome slice-of-life and psychological thrillers.
-          </p>
+          <Link
+            to={`/filter?genres=${encodeURIComponent(selectedGenre)}`}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1A1A25] hover:bg-[#F01428] text-xs font-bold text-white border border-white/10 transition-colors shrink-0 self-start md:self-auto"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" /> Multi-Genre Filter
+          </Link>
         </div>
 
-        {/* Genre Badges / Tiles Selector */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 mb-10">
-          {GENRES_LIST.map(g => {
+        {/* Complete Color-Coded Genre Pills Selector */}
+        <div className="flex flex-wrap gap-2 mb-8">
+          {ALL_ANIME_GENRES.map(g => {
             const isSelected = g.name.toLowerCase() === selectedGenre.toLowerCase();
             return (
               <button
                 key={g.name}
+                type="button"
                 onClick={() => handleSelectGenre(g.name)}
-                className={`relative p-3.5 rounded-xl border text-left transition-all duration-200 cursor-pointer overflow-hidden ${
+                className={`px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-bold transition-all duration-150 cursor-pointer active:scale-95 ${
                   isSelected
-                    ? 'bg-[#1C1C26] border-[#F01428] shadow-lg shadow-[#F01428]/25 scale-[1.02]'
-                    : 'bg-[#121218] border-white/5 hover:border-white/15 hover:bg-[#181822]'
+                    ? 'bg-[#F01428] text-white border-[#F01428] shadow-md shadow-[#F01428]/35'
+                    : 'bg-[#12121A] border-white/[0.08] hover:border-white/25 hover:bg-[#191924]'
                 }`}
+                style={isSelected ? undefined : { color: g.color }}
               >
-                {isSelected && (
-                  <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#F01428] shadow-[0_0_8px_#F01428]" />
-                )}
-                <div className="text-sm font-bold text-white font-heading">{g.name}</div>
-                <div className="text-xs text-[#9E9EB2] mt-0.5">{g.count.toLocaleString()} Titles</div>
+                {g.name}
               </button>
             );
           })}

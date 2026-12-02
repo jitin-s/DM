@@ -50,11 +50,11 @@ export const NavigationLoadingProvider: React.FC<{ children: React.ReactNode }> 
     }, 4500);
   }, []);
 
-  // When location changes, allow page components to dismiss when they finish, or after 800ms
+  // When location changes, dismiss quickly (220ms) so browsing feels instantaneous
   useEffect(() => {
     const timer = setTimeout(() => {
       dismissLoading();
-    }, 900);
+    }, 220);
     return () => clearTimeout(timer);
   }, [location.pathname, location.search, dismissLoading]);
 
