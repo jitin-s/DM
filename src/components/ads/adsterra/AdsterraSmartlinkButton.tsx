@@ -1,19 +1,23 @@
-import React from 'react';
-import { ExternalLink, Flame, Sparkles, Download, Zap, Crown } from 'lucide-react';
+import React, { useState } from 'react';
+import { ExternalLink, Flame, Sparkles, Download, Zap, Crown, X } from 'lucide-react';
 import { ADS_ENABLED, ADSTERRA_SMARTLINK } from '../../../config/adsConfig';
 
 interface AdsterraSmartlinkButtonProps {
   variant?: 'server' | 'download' | 'nav' | 'details' | 'banner';
   className?: string;
   label?: string;
+  dismissible?: boolean;
 }
 
 export const AdsterraSmartlinkButton: React.FC<AdsterraSmartlinkButtonProps> = ({
   variant = 'server',
   className = '',
   label,
+  dismissible = true,
 }) => {
-  if (!ADS_ENABLED) return null;
+  const [dismissed, setDismissed] = useState(false);
+
+  if (!ADS_ENABLED || (variant === 'banner' && dismissed)) return null;
 
   if (variant === 'nav') {
     return (
@@ -66,34 +70,50 @@ export const AdsterraSmartlinkButton: React.FC<AdsterraSmartlinkButtonProps> = (
 
   if (variant === 'banner') {
     return (
-      <a
-        href={ADSTERRA_SMARTLINK}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`w-full p-4 rounded-2xl bg-gradient-to-r from-[#1E1114] via-[#16121D] to-[#1E1114] border border-[#F01428]/30 hover:border-[#F01428]/60 shadow-xl shadow-black/60 flex flex-col sm:flex-row items-center justify-between gap-3 group transition-all duration-300 hover:shadow-[0_0_25px_rgba(240,20,40,0.25)] ${className}`}
+      <div
+        className={`relative w-full p-4 rounded-2xl bg-gradient-to-r from-[#1E1114] via-[#16121D] to-[#1E1114] border border-[#F01428]/30 hover:border-[#F01428]/60 shadow-xl shadow-black/60 flex flex-col sm:flex-row items-center justify-between gap-3 group transition-all duration-300 hover:shadow-[0_0_25px_rgba(240,20,40,0.25)] ${className}`}
       >
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F01428] to-amber-500 flex items-center justify-center shrink-0 shadow-md shadow-[#F01428]/30 group-hover:scale-105 transition-transform">
-            <Sparkles className="w-5 h-5 text-white animate-pulse" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded bg-[#F01428] text-white">
-                VIP NODE
-              </span>
-              <span className="text-xs text-[#9E9EB2]">Zero Buffering • 4K 60FPS</span>
-            </div>
-            <h4 className="text-sm sm:text-base font-bold text-white group-hover:text-amber-300 transition-colors">
-              {label || 'Unlock Ultra HD 4K Cinema Streaming & Fast Mirrors'}
-            </h4>
-          </div>
-        </div>
+        {dismissible && (
+          <button
+            type="button"
+            onClick={() => setDismissed(true)}
+            aria-label="Cut / Close sponsored banner"
+            title="Close Ad"
+            className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-white/10 hover:bg-[#F01428] text-[#9E9EB2] hover:text-white flex items-center justify-center transition-colors cursor-pointer z-10"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
 
-        <div className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-[#F01428] text-white text-xs font-bold shrink-0 shadow-md group-hover:brightness-110 transition-all">
-          <span>Access VIP Stream</span>
-          <ExternalLink className="w-3.5 h-3.5" />
-        </div>
-      </a>
+        <a
+          href={ADSTERRA_SMARTLINK}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex flex-col sm:flex-row items-center justify-between gap-3 w-full pr-6 sm:pr-7"
+        >
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F01428] to-amber-500 flex items-center justify-center shrink-0 shadow-md shadow-[#F01428]/30 group-hover:scale-105 transition-transform">
+              <Sparkles className="w-5 h-5 text-white animate-pulse" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded bg-[#F01428] text-white">
+                  VIP NODE
+                </span>
+                <span className="text-xs text-[#9E9EB2]">Zero Buffering • 4K 60FPS</span>
+              </div>
+              <h4 className="text-sm sm:text-base font-bold text-white group-hover:text-amber-300 transition-colors">
+                {label || 'Unlock Ultra HD 4K Cinema Streaming & Fast Mirrors'}
+              </h4>
+            </div>
+          </div>
+
+          <div className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-[#F01428] text-white text-xs font-bold shrink-0 shadow-md group-hover:brightness-110 transition-all">
+            <span>Access VIP Stream</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </div>
+        </a>
+      </div>
     );
   }
 

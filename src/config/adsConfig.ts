@@ -14,11 +14,12 @@ export const AD_CONFIG = {
     popunderZone: "",
     pushZone: "",
   },
-  // Adsterra (ACTIVE - high quality, non-intrusive placements)
+  // Adsterra (ACTIVE - clean banners, smartlinks & dismissible popups; Popunder disabled)
   adsterra: {
     enabled: true,
+    popunderEnabled: false, // Disabled: prevents opening unwanted new tabs on random screen clicks
     smartlink: ADSTERRA_SMARTLINK,
-    popunderScript: "https://abscloud.org/1/1acd22d50f5c79ed2f392436bc705baf",
+    popunderScript: "",
     socialBarScript: "https://bauval.org/14/08f428f8ca2952fb932467bef2db4a47",
     nativeBanner: {
       containerId: "container-16be909fc62f62037ec1196397278a57",

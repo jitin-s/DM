@@ -1,26 +1,28 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { ADS_ENABLED, AD_CONFIG } from '../../../config/adsConfig';
 
 interface AdsterraNativeBannerProps {
   className?: string;
   title?: string;
+  dismissible?: boolean;
 }
 
 /**
  * Adsterra Native Banner Component
  * Renders the native banner container and dynamically loads the Adsterra script.
- * Code:
- * <script async fetchpriority="high" data-cfasync="false" src="https://bauval.org/21/16be909fc62f62037ec1196397278a57"></script>
- * <div id="container-16be909fc62f62037ec1196397278a57"></div>
+ * Includes a Cut (X) dismiss button for user-friendly ad control.
  */
 export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
   className = '',
   title = 'Sponsored Recommendations',
+  dismissible = true,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled) return;
+    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed) return;
 
     const { script: scriptSrc, containerId } = AD_CONFIG.adsterra.nativeBanner;
 
@@ -54,9 +56,9 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
         scriptToRemove.remove();
       }
     };
-  }, []);
+  }, [dismissed]);
 
-  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled) return null;
+  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed) return null;
 
   const { containerId } = AD_CONFIG.adsterra.nativeBanner;
 
@@ -65,16 +67,29 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
       ref={containerRef}
       className={`w-full my-6 p-4 rounded-2xl bg-[#121218]/80 border border-white/[0.08] shadow-xl overflow-hidden group transition-all duration-300 hover:border-white/15 ${className}`}
     >
-      <div className="flex items-center justify-between pb-3 mb-2 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[#F01428] animate-pulse" />
-          <span className="text-xs font-bold text-white uppercase tracking-wider font-heading">
+      <div className="flex items-center justify-between pb-3 mb-2 border-b border-white/[0.06] gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-2 h-2 rounded-full bg-[#F01428] animate-pulse shrink-0" />
+          <span className="text-xs font-bold text-white uppercase tracking-wider font-heading truncate">
             {title}
           </span>
         </div>
-        <span className="text-[10px] text-[#9E9EB2] bg-white/5 px-2 py-0.5 rounded font-mono">
-          Adsterra Native
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[10px] text-[#9E9EB2] bg-white/5 px-2 py-0.5 rounded font-mono">
+            Adsterra Native
+          </span>
+          {dismissible && (
+            <button
+              type="button"
+              onClick={() => setDismissed(true)}
+              aria-label="Cut / Close native ad"
+              title="Close Ad"
+              className="w-6 h-6 rounded-lg bg-white/5 hover:bg-[#F01428] text-[#9E9EB2] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="min-h-[140px] flex items-center justify-center w-full overflow-hidden">

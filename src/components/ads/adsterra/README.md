@@ -1,60 +1,34 @@
-# Adsterra Anti-Adblock Ads Integration for DevilMotion
+# Adsterra Ads Integration for DevilMotion
 
-This folder contains all isolated and modular components for **Adsterra Anti-Adblock** advertising on DevilMotion (`https://devilmotion.live`).
+This folder contains all isolated and modular components for **Adsterra** advertising on DevilMotion (`https://devilmotion.live`).
 
-> **Status**: 100% Adsterra Anti-Adblock (AAB). Monetag ads have been completely removed.
-> **Smartlink**: `https://araplhn.org/4/7ea7959f2e2fd21bb3a079343ba7a03f`
+> **Status**: Popunder (click-anywhere new-tab redirects) **DISABLED** per user request.
+> Active ads are clean, non-hijacking banners, Smartlink CTAs, Social Bar, and **Dismissible On-Page Popups with a Cut (`X`) option**.
 
 ---
 
-## Anti-Adblock Ad Formats & Scripts
+## Ad Formats & User-Friendly Cut (`X`) Controls
 
-### 1. Banner 300x250 Anti-Adblock (Medium Rectangle)
-```html
-<script>
-  atOptions = {
-    'key' : '68b1b298ad50cf3bdfa7afb13018d1df',
-    'format' : 'iframe',
-    'height' : 250,
-    'width' : 300,
-    'params' : {}
-  };
-</script>
-<script data-cfasync="false" src="https://bauval.org/22/68b1b298ad50cf3bdfa7afb13018d1df"></script>
-```
-- **Placements (Top & Middle)**:
-  - **Watch Page (Top)**: Right Sidebar directly above Episode List (immediately visible alongside player above the fold).
-  - **Watch Page (Middle)**: Right sidebar directly below Episode List.
-  - **Anime Details Page**: Left poster sidebar directly below actions.
-  - **Home Page**: Middle section between Trending and Recently Updated.
+1. **On-Page Popup Ad Modal (`AdsterraPopupModal.tsx`)**:
+   - Centered responsive popup modal displaying the Adsterra 300x250 creative + VIP 4K Smartlink CTA.
+   - Features a prominent **Cut (`X`)** button, **Close & Continue** link, Escape key support, and backdrop click-to-dismiss.
+   - Never hijacks random screen clicks.
 
-### 2. Social Bar Anti-Adblock
-```html
-<script data-cfasync="false" src="https://bauval.org/14/08f428f8ca2952fb932467bef2db4a47"></script>
-```
-- Global in `index.html` within `<body>`.
+2. **Floating Corner / Bottom Popup Ad (`AdsterraFloatingPopup.tsx`)**:
+   - Responsive floating banner card (`bottom-3 left-3 right-3` on mobile, `bottom-5 right-5` on desktop).
+   - Features an always-visible **Cut (`X`)** button in the top-right corner.
 
-### 3. Native Banner Anti-Adblock
-```html
-<script async fetchpriority="high" data-cfasync="false" src="https://bauval.org/21/16be909fc62f62037ec1196397278a57"></script>
-<div id="container-16be909fc62f62037ec1196397278a57"></div>
-```
-- **Placements (Top & Middle)**:
-  - **Home Page**: Middle section between Top 10 Ranked and Browse by Genre.
-  - **Watch Page**: Middle section between Player and Franchise Relations.
-  - **Anime Details Page**: Top/Middle section between Synopsis/Stats and Episodes tabs.
-  - **Anime Catalog Page**: Top/Middle section between Filters and Content Grid.
-  - **Movies Page**: Top/Middle section between Genre Filters and Feature Film Grid.
-  - **Genres Page**: Top/Middle section between Genre Badges and Anime Grid.
-  - **Schedule Page**: Top/Middle section between Broadcast Day Tabs and Anime Grid.
-  - **Search Page**: Top/Middle section between Search Tags and Results Grid.
+3. **Medium Rectangle 300x250 (`AdsterraBanner300x250.tsx`)**:
+   - Isolated `srcDoc` iframe with **Cut (`X`)** close button in the card header.
 
-### 4. Popunder Anti-Adblock (On-Click High CPM)
-```html
-<script data-cfasync="false" src="https://abscloud.org/1/1acd22d50f5c79ed2f392436bc705baf"></script>
-```
-- Global in `index.html` within `<body>`.
+4. **Native Banner (`AdsterraNativeBanner.tsx`)**:
+   - In-stream native recommendations with **Cut (`X`)** close button in the card header.
 
-### 5. Smartlink Direct Triggers
-- URL: `https://araplhn.org/4/7ea7959f2e2fd21bb3a079343ba7a03f`
-- Integrated as 4K VIP streamer buttons, download buttons, and banners across all pages.
+5. **VIP 4K Smartlink Banners & Buttons (`AdsterraSmartlinkButton.tsx`)**:
+   - Interactive `VIP 4K` triggers with **Cut (`X`)** close button on banner variants.
+
+6. **Social Bar**:
+   - Loaded in `index.html` within `<body>`.
+
+7. **Popunder**:
+   - **Disabled & removed** from `index.html` and `adsConfig.ts`.
