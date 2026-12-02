@@ -4,6 +4,7 @@ import { AniListService } from '../services/anilistService';
 import { AnimeAggregationService } from '../services/animeAggregationService';
 import { EpisodeMetadataService } from '../services/episodeMetadataService';
 import { MalService } from '../services/malService';
+import { CastService } from '../services/castService';
 import { cacheResponse } from '../middleware/cache';
 import { searchRateLimiter, sanitizeString, sanitizeNumber } from '../middleware/security';
 
@@ -697,6 +698,49 @@ animeRouter.get('/schedule', cacheResponse(1800), async (req: Request, res: Resp
 });
 
 /**
+ * Character Profile Details (Cached for 30 minutes)
+ * Placed before `/:id` catch-all route so `/api/anime/character/:characterId` resolves cleanly
+ */
+animeRouter.get('/character/:characterId', cacheResponse(1800), async (req: Request, res: Response) => {
+  try {
+    const characterId = sanitizeString(req.params.characterId, 60);
+    if (!characterId) {
+      return res.status(400).json({ error: 'Invalid character identifier' });
+    }
+    const character = await CastService.getCharacterDetails(characterId);
+    if (!character) {
+      return res.status(404).json({ error: 'Character not found' });
+    }
+    return res.json({ character });
+  } catch (error: any) {
+    console.warn('[Character Details] lookup warning:', error.message);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * Voice Actor Profile Details (Cached for 30 minutes)
+ * Placed before `/:id` catch-all route so `/api/anime/voice-actor/:staffId` resolves cleanly
+ */
+animeRouter.get('/voice-actor/:staffId', cacheResponse(1800), async (req: Request, res: Response) => {
+  try {
+    const staffId = sanitizeString(req.params.staffId, 60);
+    const contextAnimeId = req.query.animeId ? sanitizeString(req.query.animeId, 60) : undefined;
+    if (!staffId) {
+      return res.status(400).json({ error: 'Invalid voice actor identifier' });
+    }
+    const voiceActor = await CastService.getVoiceActorDetails(staffId, contextAnimeId);
+    if (!voiceActor) {
+      return res.status(404).json({ error: 'Voice actor not found' });
+    }
+    return res.json({ voiceActor });
+  } catch (error: any) {
+    console.warn('[Voice Actor Details] lookup warning:', error.message);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+/**
  * Single Anime Details (Cached for 15 minutes)
  */
 animeRouter.get('/:id', cacheResponse(900), async (req: Request, res: Response) => {
@@ -1059,33 +1103,29 @@ animeRouter.get('/:id', cacheResponse(900), async (req: Request, res: Response) 
 });
 
 /**
- * Get Characters for Anime (Cached for 15 minutes)
+ * Get Characters & Multi-Language Voice Cast for Anime (Cached for 15 minutes)
  */
 animeRouter.get('/:id/characters', cacheResponse(900), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-    const anilistId = parseInt(id, 10);
+    const id = sanitizeString(req.params.id, 80);
+    const page = sanitizeNumber(req.query.page, 1, 50, 1);
+    const perPage = sanitizeNumber(req.query.perPage, 1, 50, 24);
+    const result = await CastService.getAnimeCast(id, page, perPage);
+    return res.json(result);
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message });
+  }
+});
 
-    const anime = await prisma.anime.findFirst({
-      where: isNaN(anilistId) ? { id } : { anilistId },
-      include: { characters: true },
-    });
-
-    if (!anime) {
-      return res.status(404).json({ error: 'Anime not found' });
-    }
-
-    // If no characters yet and has malId, trigger Jikan fetch
-    if (anime.characters.length === 0 && anime.malId) {
-      await AnimeAggregationService.enrichDbAnimeWithJikan(anime.id);
-      const updated = await prisma.anime.findUnique({
-        where: { id: anime.id },
-        include: { characters: true },
-      });
-      return res.json({ characters: updated?.characters || [] });
-    }
-
-    return res.json({ characters: anime.characters });
+/**
+ * Get Verified Episode-Specific Cast & Episode Metadata (Cached for 30 minutes)
+ */
+animeRouter.get('/:id/episode/:ep/cast', cacheResponse(1800), async (req: Request, res: Response) => {
+  try {
+    const id = sanitizeString(req.params.id, 80);
+    const ep = sanitizeNumber(req.params.ep, 1, 5000, 1);
+    const result = await CastService.getEpisodeCast(id, ep);
+    return res.json(result);
   } catch (error: any) {
     return res.status(500).json({ error: error.message });
   }

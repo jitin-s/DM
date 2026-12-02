@@ -23,6 +23,8 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { VidWavePlayer } from '../components/player/VidWavePlayer';
 import { WatchPageSkeleton } from '../components/ui/Skeleton';
 import { AdsterraBanner300x250, AdsterraNativeBanner, AdsterraSmartlinkButton } from '../components/ads/adsterra';
+import { EpisodeCastSection } from '../components/cast/EpisodeCastSection';
+import { CastProfileModal, CastModalTarget } from '../components/cast/CastProfileModal';
 
 // Helper to ensure 100% white-label DevilMotion server presentation
 const formatServerLabel = (server: { id: string; name: string; whiteLabelName?: string }, index?: number): string => {
@@ -73,6 +75,7 @@ export const WatchPage: React.FC = () => {
   const [cinemaMode, setCinemaMode] = useState(false);
   const [epSearch, setEpSearch] = useState('');
   const [selectedEpRange, setSelectedEpRange] = useState<number>(0);
+  const [castModalTarget, setCastModalTarget] = useState<CastModalTarget | null>(null);
   const lastSavedTimeRef = useRef<number>(0);
   const lastProgressSecondsRef = useRef<number>(0);
   const streamRequestIdRef = useRef<number>(0);
@@ -853,6 +856,14 @@ export const WatchPage: React.FC = () => {
           <AdsterraNativeBanner title="Sponsored Realm Recommendations" />
         </div>
 
+        {/* Episode-Specific Cast & General Series Cast (Independent Non-Blocking Fetch) */}
+        <EpisodeCastSection
+          animeId={String(anime.anilistId || anime.id || id)}
+          episodeNumber={currentEpNum}
+          episodeTitle={currentEpisode?.title}
+          onSelectTarget={setCastModalTarget}
+        />
+
         {/* Seasons & Franchise Relations */}
         {relations.length > 0 && (
           <div className="mt-12">
@@ -940,6 +951,12 @@ export const WatchPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Interactive Character & Voice Actor Details Modal (Does not unmount active stream) */}
+      <CastProfileModal
+        initialTarget={castModalTarget}
+        onClose={() => setCastModalTarget(null)}
+      />
     </div>
   );
 };

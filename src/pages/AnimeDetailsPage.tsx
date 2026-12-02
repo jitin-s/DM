@@ -24,6 +24,8 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { AnimeEmberParticles } from '../components/common/AnimeEmberParticles';
 import { AnimeDetailsSkeleton } from '../components/ui/Skeleton';
 import { AdsterraBanner300x250, AdsterraNativeBanner, AdsterraSmartlinkButton } from '../components/ads/adsterra';
+import { CharactersAndCastSection } from '../components/cast/CharactersAndCastSection';
+import { CastProfileModal, CastModalTarget } from '../components/cast/CastProfileModal';
 
 export const AnimeDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -43,6 +45,7 @@ export const AnimeDetailsPage: React.FC = () => {
   const [errorType, setErrorType] = useState<'NOT_FOUND' | 'NETWORK_ERROR' | null>(null);
   const [epSearch, setEpSearch] = useState('');
   const [selectedRange, setSelectedRange] = useState(0);
+  const [castModalTarget, setCastModalTarget] = useState<CastModalTarget | null>(null);
 
   const fetchAnime = useCallback((isMounted?: () => boolean) => {
     if (!id) return;
@@ -410,12 +413,19 @@ export const AnimeDetailsPage: React.FC = () => {
           )}
 
           <button
-            onClick={() => setActiveTab('characters')}
+            onClick={() => {
+              const el = document.getElementById('characters-voice-cast');
+              if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              } else {
+                setActiveTab('characters');
+              }
+            }}
             className={`pb-4 text-base font-bold font-heading transition-colors relative cursor-pointer flex items-center gap-1.5 ${
               activeTab === 'characters' ? 'text-white' : 'text-[#9E9EB2] hover:text-white'
             }`}
           >
-            <Users className="w-4 h-4" /> Characters & Cast ({characters.length})
+            <Users className="w-4 h-4" /> Characters &amp; Voice Cast{characters.length > 0 ? ` (${characters.length})` : ''}
             {activeTab === 'characters' && (
               <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#F01428] shadow-[0_0_8px_#F01428]" />
             )}
@@ -617,62 +627,12 @@ export const AnimeDetailsPage: React.FC = () => {
 
           {/* CHARACTERS & VOICE ACTORS TAB */}
           {activeTab === 'characters' && (
-            <div className="space-y-4">
-              {characters.length === 0 ? (
-                <div className="text-center py-12 text-[#9E9EB2]">
-                  <p>Cast & character details are currently being updated.</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                  {characters.map((c: any) => (
-                    <div
-                      key={c.id || c.name}
-                      className="flex items-center justify-between p-3 rounded-xl bg-[#121218] border border-white/5 hover:border-white/10 transition-colors"
-                    >
-                      {/* Character Left */}
-                      <div className="flex items-center gap-3">
-                        <div className="w-12 h-14 rounded-lg overflow-hidden bg-black/40 shrink-0">
-                          {c.image ? (
-                            <img src={c.image} alt={c.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-xs text-white/30">
-                              No pic
-                            </div>
-                          )}
-                        </div>
-                        <div className="text-left">
-                          <p className="text-xs font-bold text-white line-clamp-1">{c.name}</p>
-                          <span className="text-[10px] text-[#9E9EB2] uppercase font-semibold">
-                            {c.role || 'Main'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Voice Actor Right */}
-                      {c.voiceActor?.name && (
-                        <div className="flex items-center gap-2 text-right">
-                          <div className="text-right">
-                            <p className="text-xs font-semibold text-[#E0E0EC] line-clamp-1">
-                              {c.voiceActor.name}
-                            </p>
-                            <span className="text-[10px] text-[#F01428] font-bold">
-                              {c.voiceActor.language || 'Japanese'}
-                            </span>
-                          </div>
-                          {c.voiceActor.image && (
-                            <img
-                              src={c.voiceActor.image}
-                              alt={c.voiceActor.name}
-                              className="w-9 h-11 rounded-lg object-cover bg-black/40 shrink-0"
-                            />
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <CharactersAndCastSection
+              animeId={String(anime.anilistId || anime.id)}
+              initialCharacters={characters}
+              onSelectTarget={setCastModalTarget}
+              showHeading={false}
+            />
           )}
 
           {/* OVERVIEW TAB */}
@@ -728,7 +688,24 @@ export const AnimeDetailsPage: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* Dedicated Always-Visible Characters & Voice Cast Section (Non-Blocking Independent Fetch) */}
+        {activeTab !== 'characters' && (
+          <div className="mt-14 pt-10 border-t border-white/[0.08]">
+            <CharactersAndCastSection
+              animeId={String(anime.anilistId || anime.id)}
+              initialCharacters={characters}
+              onSelectTarget={setCastModalTarget}
+            />
+          </div>
+        )}
       </div>
+
+      {/* Interactive Character & Voice Actor Details Modal */}
+      <CastProfileModal
+        initialTarget={castModalTarget}
+        onClose={() => setCastModalTarget(null)}
+      />
     </div>
   );
 };

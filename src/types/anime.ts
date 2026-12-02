@@ -35,17 +35,146 @@ export interface AnimeEpisode {
 }
 
 export interface AnimeCharacterVoiceActor {
+  id?: string;
+  anilistId?: number | null;
+  malId?: number | null;
   name: string | null;
+  nativeName?: string | null;
   language: string | null;
   image: string | null;
+  roleNotes?: string | null;
+  dubGroup?: string | null;
 }
 
 export interface AnimeCharacter {
   id: string;
+  anilistId?: number | null;
+  malId?: number | null;
   name: string;
+  nativeName?: string | null;
+  alternativeNames?: string[];
   role: string;
   image: string | null;
+  description?: string | null;
+  gender?: string | null;
+  age?: string | null;
+  favourites?: number;
   voiceActor: AnimeCharacterVoiceActor;
+  voiceActors?: AnimeCharacterVoiceActor[];
+}
+
+export interface AnimeCastPageResponse {
+  animeId: string;
+  anilistId: number | null;
+  characters: AnimeCharacter[];
+  pageInfo: {
+    total: number;
+    currentPage: number;
+    lastPage: number;
+    hasNextPage: boolean;
+    perPage: number;
+  };
+  availableLanguages: string[];
+}
+
+export interface EpisodeCastMember {
+  id: string;
+  characterId: string | null;
+  characterName: string;
+  characterImage: string | null;
+  characterDescription: string | null;
+  role: string;
+  voiceActorId: string | null;
+  voiceActorName: string;
+  voiceActorImage: string | null;
+  voiceLanguage: string;
+}
+
+export interface EpisodeCastResponse {
+  animeId: string;
+  episodeNumber: number;
+  episodeCastAvailable: boolean;
+  source: string | null;
+  episodeInfo: {
+    number: number;
+    title: string | null;
+    japaneseTitle: string | null;
+    airDate: string | null;
+    synopsis: string | null;
+    runtime: number | null;
+  };
+  episodeCast: EpisodeCastMember[];
+}
+
+export interface CharacterDetailsProfile {
+  id: string;
+  source: 'ANILIST' | 'JIKAN';
+  name: string;
+  nativeName: string | null;
+  alternativeNames: string[];
+  spoilerNames: string[];
+  image: string | null;
+  description: string | null;
+  gender: string | null;
+  age: string | null;
+  dateOfBirth: string | null;
+  bloodType: string | null;
+  favourites: number | null;
+  voiceActors: Array<AnimeCharacterVoiceActor & { animeTitle?: string; animeId?: string }>;
+  animeAppearances: Array<{
+    id: string;
+    anilistId: number | null;
+    malId: number | null;
+    title: string;
+    coverImage: string | null;
+    format: string | null;
+    year: number | null;
+    characterRole: string;
+    voiceActors: AnimeCharacterVoiceActor[];
+  }>;
+  relationships: Array<{
+    characterId: string;
+    name: string;
+    relationNote: string;
+  }>;
+}
+
+export interface VoiceActorDetailsProfile {
+  id: string;
+  source: 'ANILIST' | 'JIKAN';
+  name: string;
+  nativeName: string | null;
+  alternativeNames: string[];
+  language: string | null;
+  image: string | null;
+  description: string | null;
+  primaryOccupations: string[];
+  gender: string | null;
+  homeTown: string | null;
+  dateOfBirth: string | null;
+  yearsActive: number[];
+  favourites: number | null;
+  rolesInContextAnime: Array<{
+    characterId: string;
+    characterName: string;
+    characterNativeName: string | null;
+    characterImage: string | null;
+    role: string;
+    animeId: string;
+    animeTitle: string;
+  }>;
+  animeRoles: Array<{
+    characterId: string;
+    characterName: string;
+    characterNativeName: string | null;
+    characterImage: string | null;
+    role: string;
+    animeId: string;
+    animeTitle: string;
+    animeCoverImage: string | null;
+    animeFormat: string | null;
+    animeYear: number | null;
+  }>;
 }
 
 export interface AnimeItem {

@@ -1,4 +1,11 @@
-import { AnimeItem, AnimeCharacter } from '../types/anime';
+import {
+  AnimeItem,
+  AnimeCharacter,
+  AnimeCastPageResponse,
+  EpisodeCastResponse,
+  CharacterDetailsProfile,
+  VoiceActorDetailsProfile,
+} from '../types/anime';
 
 const API_BASE = '/api';
 
@@ -315,11 +322,88 @@ export const api = {
   },
 
   async getAnimeCharacters(id: string): Promise<AnimeCharacter[]> {
+    const res = await this.getAnimeCast(id, 1, 24);
+    return res.characters;
+  },
+
+  async getAnimeCast(id: string, page = 1, perPage = 24): Promise<AnimeCastPageResponse> {
     try {
-      const data = await cachedFetchJson<any>(`${API_BASE}/anime/${id}/characters`, 300);
-      return Array.isArray(data.characters) ? data.characters : [];
+      const data = await cachedFetchJson<any>(
+        `${API_BASE}/anime/${encodeURIComponent(id)}/characters?page=${page}&perPage=${perPage}`,
+        600
+      );
+      return {
+        animeId: data?.animeId || id,
+        anilistId: data?.anilistId || null,
+        characters: Array.isArray(data?.characters) ? data.characters : [],
+        pageInfo: data?.pageInfo || {
+          total: Array.isArray(data?.characters) ? data.characters.length : 0,
+          currentPage: page,
+          lastPage: 1,
+          hasNextPage: false,
+          perPage,
+        },
+        availableLanguages: Array.isArray(data?.availableLanguages) ? data.availableLanguages : [],
+      };
     } catch {
-      return [];
+      return {
+        animeId: id,
+        anilistId: null,
+        characters: [],
+        pageInfo: { total: 0, currentPage: page, lastPage: 1, hasNextPage: false, perPage },
+        availableLanguages: [],
+      };
+    }
+  },
+
+  async getEpisodeCast(id: string, episodeNumber: number): Promise<EpisodeCastResponse> {
+    try {
+      const data = await cachedFetchJson<any>(
+        `${API_BASE}/anime/${encodeURIComponent(id)}/episode/${episodeNumber}/cast`,
+        600
+      );
+      return data as EpisodeCastResponse;
+    } catch {
+      return {
+        animeId: id,
+        episodeNumber,
+        episodeCastAvailable: false,
+        source: null,
+        episodeInfo: {
+          number: episodeNumber,
+          title: null,
+          japaneseTitle: null,
+          airDate: null,
+          synopsis: null,
+          runtime: null,
+        },
+        episodeCast: [],
+      };
+    }
+  },
+
+  async getCharacterDetails(characterId: string): Promise<CharacterDetailsProfile | null> {
+    try {
+      const data = await cachedFetchJson<any>(
+        `${API_BASE}/anime/character/${encodeURIComponent(characterId)}`,
+        900
+      );
+      return data?.character || null;
+    } catch {
+      return null;
+    }
+  },
+
+  async getVoiceActorDetails(staffId: string, contextAnimeId?: string): Promise<VoiceActorDetailsProfile | null> {
+    try {
+      const qs = contextAnimeId ? `?animeId=${encodeURIComponent(contextAnimeId)}` : '';
+      const data = await cachedFetchJson<any>(
+        `${API_BASE}/anime/voice-actor/${encodeURIComponent(staffId)}${qs}`,
+        900
+      );
+      return data?.voiceActor || null;
+    } catch {
+      return null;
     }
   },
 
