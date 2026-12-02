@@ -5219,9 +5219,453 @@ adminRouter.patch("/providers/:id", async (req, res) => {
   }
 });
 
+// server/routes/ratingRoutes.ts
+import { Router as Router6 } from "express";
+
+// server/services/ratingService.ts
+import crypto from "crypto";
+import net from "net";
+
+// server/services/supabaseService.ts
+import { createClient } from "@supabase/supabase-js";
+var adminClient = null;
+function getSupabaseUrl() {
+  return (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+}
+function getServiceRoleKey() {
+  return (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+}
+var SupabaseService = class {
+  /**
+   * Check whether Supabase server-side credentials are configured.
+   */
+  static isConfigured() {
+    const url = getSupabaseUrl();
+    const key = getServiceRoleKey();
+    return Boolean(url && key && url.startsWith("http"));
+  }
+  /**
+   * Server-only Supabase admin client using SUPABASE_SERVICE_ROLE_KEY.
+   * NEVER expose this client or key to frontend/browser code.
+   */
+  static getAdminClient() {
+    if (adminClient) return adminClient;
+    const url = getSupabaseUrl();
+    const serviceRoleKey = getServiceRoleKey();
+    if (!url || !serviceRoleKey) {
+      throw new Error("Supabase server configuration is missing.");
+    }
+    adminClient = createClient(url, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false
+      }
+    });
+    return adminClient;
+  }
+};
+
+// server/services/ratingService.ts
+var VALID_ID_REGEX = /^[a-zA-Z0-9:_-]+$/;
+function extractTrustedClientIp(req) {
+  const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION);
+  if (isVercel) {
+    const vercelForwarded = req.headers["x-vercel-forwarded-for"];
+    if (typeof vercelForwarded === "string" && vercelForwarded.trim()) {
+      const candidate = vercelForwarded.split(",")[0].trim();
+      if (candidate) return candidate;
+    }
+    const realIp = req.headers["x-real-ip"];
+    if (typeof realIp === "string" && realIp.trim()) {
+      return realIp.trim();
+    }
+  }
+  const raw = req.socket?.remoteAddress || req.ip || "";
+  return String(raw).trim();
+}
+function canonicalizeIpv6(ip) {
+  const noZone = ip.split("%")[0].toLowerCase();
+  const [left, right] = noZone.split("::");
+  const leftParts = left ? left.split(":").filter(Boolean) : [];
+  const rightParts = right ? right.split(":").filter(Boolean) : [];
+  if (noZone.includes("::")) {
+    const missing = 8 - (leftParts.length + rightParts.length);
+    const mid = missing > 0 ? Array(missing).fill("0000") : [];
+    const full = [...leftParts, ...mid, ...rightParts].map((h) => h.padStart(4, "0"));
+    return full.slice(0, 8).join(":");
+  }
+  return noZone.split(":").map((h) => h.padStart(4, "0")).slice(0, 8).join(":");
+}
+function normalizeIpAddress(rawIp) {
+  let ip = String(rawIp || "").trim();
+  if (!ip) return "";
+  if (ip.startsWith("[")) {
+    const endBracket = ip.indexOf("]");
+    if (endBracket !== -1) {
+      ip = ip.slice(1, endBracket);
+    }
+  } else if (ip.includes(".") && ip.includes(":") && !ip.toLowerCase().includes("::ffff:")) {
+    const parts = ip.split(":");
+    if (parts.length === 2 && net.isIPv4(parts[0])) {
+      ip = parts[0];
+    }
+  }
+  if (ip.toLowerCase().startsWith("::ffff:")) {
+    const v4Candidate = ip.slice(7);
+    if (net.isIPv4(v4Candidate)) {
+      return v4Candidate;
+    }
+  }
+  if (net.isIPv4(ip)) {
+    return ip;
+  }
+  if (net.isIPv6(ip)) {
+    return canonicalizeIpv6(ip);
+  }
+  return ip.toLowerCase();
+}
+function computeIpHash(normalizedIp) {
+  const secret = (process.env.RATING_IP_HASH_SECRET || "").trim();
+  if (!secret || secret.length < 16) {
+    throw new Error("RATING_IP_HASH_SECRET is not configured securely.");
+  }
+  if (!normalizedIp) {
+    throw new Error("Unable to resolve valid client IP.");
+  }
+  return crypto.createHmac("sha256", secret).update(`devilmotion:ep-rating:v1:${normalizedIp}`).digest("hex");
+}
+function validateAnimeId(raw) {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.trim();
+  if (cleaned.length < 1 || cleaned.length > 120 || !VALID_ID_REGEX.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+function validateEpisodeId(raw) {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.trim();
+  if (cleaned.length < 3 || cleaned.length > 160 || !VALID_ID_REGEX.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+function validateRatingValue(raw) {
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > 5) {
+    return null;
+  }
+  return raw;
+}
+var RatingService = class {
+  static aggregateCache = /* @__PURE__ */ new Map();
+  static AGGREGATE_TTL_MS = 30 * 1e3;
+  // 30s cache, invalidated immediately on POST
+  static isReady() {
+    const secret = (process.env.RATING_IP_HASH_SECRET || "").trim();
+    return SupabaseService.isConfigured() && secret.length >= 16;
+  }
+  /**
+   * Fetch aggregated public episode statistics via parameterized RPC (never reads raw rows publicly)
+   */
+  static async fetchAggregates(episodeId, bypassCache = false) {
+    if (!bypassCache) {
+      const cached = this.aggregateCache.get(episodeId);
+      if (cached && cached.expiresAt > Date.now()) {
+        return {
+          averageRating: cached.averageRating,
+          totalRatings: cached.totalRatings,
+          hasRatings: cached.hasRatings
+        };
+      }
+    }
+    const supabase = SupabaseService.getAdminClient();
+    const { data, error } = await supabase.rpc("get_episode_rating_stats", {
+      p_episode_id: episodeId
+    });
+    if (error) {
+      throw error;
+    }
+    const row = Array.isArray(data) ? data[0] : data;
+    const totalRatings = Number(row?.total_ratings || 0);
+    const hasRatings = totalRatings > 0;
+    const avgRaw = row?.average_rating;
+    const averageRating = hasRatings && avgRaw !== null && avgRaw !== void 0 ? Math.round(Number(avgRaw) * 10) / 10 : null;
+    this.aggregateCache.set(episodeId, {
+      averageRating,
+      totalRatings,
+      hasRatings,
+      expiresAt: Date.now() + this.AGGREGATE_TTL_MS
+    });
+    return { averageRating, totalRatings, hasRatings };
+  }
+  /**
+   * Check safely if this visitor's server-computed HMAC ip_hash has already rated `episodeId`
+   */
+  static async checkIpAlreadyRated(episodeId, ipHash) {
+    const supabase = SupabaseService.getAdminClient();
+    const { data, error } = await supabase.from("episode_ratings").select("id").eq("episode_id", episodeId).eq("ip_hash", ipHash).limit(1).maybeSingle();
+    if (error) {
+      throw error;
+    }
+    return Boolean(data?.id);
+  }
+  /**
+   * Public GET statistics handler
+   */
+  static async getEpisodeStats(episodeIdRaw, req) {
+    const episodeId = validateEpisodeId(episodeIdRaw);
+    if (!episodeId) {
+      return {
+        status: 400,
+        body: { error: "Valid episodeId query parameter is required.", code: "INVALID_EPISODE_ID" }
+      };
+    }
+    if (!SupabaseService.isConfigured()) {
+      return {
+        status: 200,
+        body: {
+          episodeId,
+          averageRating: null,
+          totalRatings: 0,
+          hasRatings: false,
+          userHasRated: false,
+          unavailable: true
+        }
+      };
+    }
+    try {
+      let ipHash = null;
+      const secret = (process.env.RATING_IP_HASH_SECRET || "").trim();
+      if (secret.length >= 16) {
+        const normalizedIp = normalizeIpAddress(extractTrustedClientIp(req));
+        if (normalizedIp) {
+          ipHash = computeIpHash(normalizedIp);
+        }
+      }
+      const [agg, userHasRated] = await Promise.all([
+        this.fetchAggregates(episodeId, false),
+        ipHash ? this.checkIpAlreadyRated(episodeId, ipHash) : Promise.resolve(false)
+      ]);
+      return {
+        status: 200,
+        body: {
+          episodeId,
+          averageRating: agg.averageRating,
+          totalRatings: agg.totalRatings,
+          hasRatings: agg.hasRatings,
+          userHasRated
+        }
+      };
+    } catch (err) {
+      console.warn("[RatingService] Failed to load episode stats:", err?.message || "Supabase error");
+      return {
+        status: 200,
+        body: {
+          episodeId,
+          averageRating: null,
+          totalRatings: 0,
+          hasRatings: false,
+          userHasRated: false,
+          unavailable: true
+        }
+      };
+    }
+  }
+  /**
+   * Server-side atomic episode rating submission
+   */
+  static async submitRating(payload, req) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return {
+        status: 400,
+        body: { success: false, code: "INVALID_PAYLOAD", message: "Invalid JSON request body." }
+      };
+    }
+    const body = payload;
+    const animeId = validateAnimeId(body.animeId);
+    if (!animeId) {
+      return {
+        status: 400,
+        body: { success: false, code: "INVALID_ANIME_ID", message: "Valid animeId is required." }
+      };
+    }
+    const episodeId = validateEpisodeId(body.episodeId);
+    if (!episodeId) {
+      return {
+        status: 400,
+        body: { success: false, code: "INVALID_EPISODE_ID", message: "Valid episodeId is required." }
+      };
+    }
+    const rating = validateRatingValue(body.rating);
+    if (rating === null) {
+      return {
+        status: 400,
+        body: { success: false, code: "INVALID_RATING", message: "Rating must be an integer between 1 and 5." }
+      };
+    }
+    if (!this.isReady()) {
+      return {
+        status: 503,
+        body: {
+          success: false,
+          code: "SERVICE_UNAVAILABLE",
+          message: "Episode rating service is temporarily unavailable."
+        }
+      };
+    }
+    let ipHash;
+    try {
+      const trustedIp = extractTrustedClientIp(req);
+      const normalizedIp = normalizeIpAddress(trustedIp);
+      ipHash = computeIpHash(normalizedIp);
+    } catch {
+      return {
+        status: 400,
+        body: {
+          success: false,
+          code: "IP_RESOLUTION_FAILED",
+          message: "Unable to verify visitor network identity for rating submission."
+        }
+      };
+    }
+    try {
+      const supabase = SupabaseService.getAdminClient();
+      const alreadyRated = await this.checkIpAlreadyRated(episodeId, ipHash);
+      if (alreadyRated) {
+        const stats = await this.fetchAggregates(episodeId, true).catch(() => ({
+          averageRating: null,
+          totalRatings: 0,
+          hasRatings: false
+        }));
+        return {
+          status: 409,
+          body: {
+            success: false,
+            code: "ALREADY_RATED",
+            message: "You have already rated this episode",
+            episodeId,
+            ...stats,
+            userHasRated: true
+          }
+        };
+      }
+      const { error: insertError } = await supabase.from("episode_ratings").insert({
+        anime_id: animeId,
+        episode_id: episodeId,
+        rating,
+        ip_hash: ipHash
+      });
+      if (insertError) {
+        if (insertError.code === "23505") {
+          this.aggregateCache.delete(episodeId);
+          const stats = await this.fetchAggregates(episodeId, true).catch(() => ({
+            averageRating: null,
+            totalRatings: 0,
+            hasRatings: false
+          }));
+          return {
+            status: 409,
+            body: {
+              success: false,
+              code: "ALREADY_RATED",
+              message: "You have already rated this episode",
+              episodeId,
+              ...stats,
+              userHasRated: true
+            }
+          };
+        }
+        console.error("[RatingService] Insert failed cleanly:", insertError.code || "DB_ERROR");
+        return {
+          status: 500,
+          body: {
+            success: false,
+            code: "SERVER_ERROR",
+            message: "Unable to submit rating right now. Please try again later."
+          }
+        };
+      }
+      this.aggregateCache.delete(episodeId);
+      const updatedStats = await this.fetchAggregates(episodeId, true);
+      return {
+        status: 201,
+        body: {
+          success: true,
+          message: "Rating submitted successfully",
+          episodeId,
+          averageRating: updatedStats.averageRating,
+          totalRatings: updatedStats.totalRatings,
+          hasRatings: updatedStats.hasRatings,
+          userHasRated: true
+        }
+      };
+    } catch (err) {
+      console.error("[RatingService] Unexpected error:", err?.message || "Unknown error");
+      return {
+        status: 500,
+        body: {
+          success: false,
+          code: "SERVER_ERROR",
+          message: "Unable to submit rating right now. Please try again later."
+        }
+      };
+    }
+  }
+};
+
+// server/routes/ratingRoutes.ts
+var ratingRouter = Router6();
+var submitWindowMs = 15 * 60 * 1e3;
+var submitMaxRequests = 25;
+var submitRateStore = /* @__PURE__ */ new Map();
+var ratingGc = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of submitRateStore.entries()) {
+    if (now > v.resetTime) submitRateStore.delete(k);
+  }
+}, 6e4);
+if (ratingGc.unref) ratingGc.unref();
+function ratingSubmitRateLimiter(req, res, next) {
+  const ip = normalizeIpAddress(extractTrustedClientIp(req)) || "unknown";
+  const now = Date.now();
+  let rec = submitRateStore.get(ip);
+  if (!rec || now > rec.resetTime) {
+    rec = { count: 1, resetTime: now + submitWindowMs };
+    submitRateStore.set(ip, rec);
+  } else {
+    rec.count += 1;
+  }
+  const remaining = Math.max(0, submitMaxRequests - rec.count);
+  const resetSeconds = Math.ceil((rec.resetTime - now) / 1e3);
+  res.setHeader("X-RateLimit-Limit", submitMaxRequests);
+  res.setHeader("X-RateLimit-Remaining", remaining);
+  res.setHeader("X-RateLimit-Reset", resetSeconds);
+  if (rec.count > submitMaxRequests) {
+    res.setHeader("Retry-After", resetSeconds);
+    return res.status(429).json({
+      success: false,
+      code: "RATE_LIMITED",
+      message: "Too many rating requests from your network. Please wait a moment and try again."
+    });
+  }
+  next();
+}
+ratingRouter.get("/", async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store, max-age=0");
+  const result = await RatingService.getEpisodeStats(req.query.episodeId, req);
+  return res.status(result.status).json(result.body);
+});
+ratingRouter.post("/", ratingSubmitRateLimiter, async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store, max-age=0");
+  const result = await RatingService.submitRating(req.body, req);
+  return res.status(result.status).json(result.body);
+});
+
 // server/app.ts
 dotenv.config();
 var app = express();
+app.set("trust proxy", 1);
 app.use((req, res, next) => {
   const xMatched = req.headers["x-matched-path"] || req.headers["x-invoke-path"];
   const original = req.originalUrl;
@@ -5294,6 +5738,7 @@ var mountApiRoutes = (prefix) => {
   app.use(`${prefix}/stream`, streamRouter);
   app.use(`${prefix}/user`, userRouter);
   app.use(`${prefix}/admin`, adminRouter);
+  app.use(`${prefix}/episode-ratings`, ratingRouter);
 };
 mountApiRoutes("/api");
 mountApiRoutes("");

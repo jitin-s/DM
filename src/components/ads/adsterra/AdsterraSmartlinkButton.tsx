@@ -25,7 +25,9 @@ export const AdsterraSmartlinkButton: React.FC<AdsterraSmartlinkButtonProps> = (
         href={ADSTERRA_SMARTLINK}
         target="_blank"
         rel="noopener noreferrer"
-        className={`h-9 items-center justify-center gap-1.5 px-3 text-xs font-bold leading-none whitespace-nowrap rounded-lg border border-amber-500/40 bg-gradient-to-r from-amber-500/20 via-[#F01428]/25 to-amber-500/20 text-amber-300 hover:text-white hover:border-amber-400 hover:shadow-[0_0_15px_rgba(245,158,11,0.35)] transition-all duration-150 active:scale-95 shrink-0 group ${className || 'inline-flex'}`}
+        className={`h-9 items-center justify-center gap-1.5 px-3 text-xs font-bold leading-none whitespace-nowrap rounded-lg border border-amber-500/40 bg-gradient-to-r from-amber-500/20 via-[#F01428]/25 to-amber-500/20 text-amber-300 hover:text-white hover:border-amber-400 hover:shadow-[0_0_15px_rgba(245,158,11,0.35)] transition-all duration-150 active:scale-95 shrink-0 group ${
+          className.includes('flex') || className.includes('hidden') ? className : `inline-flex ${className}`
+        }`}
         title="Access DevilMotion VIP Ultra Stream (Sponsored)"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_#f59e0b] shrink-0" />

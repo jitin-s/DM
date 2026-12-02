@@ -25,6 +25,7 @@ import { WatchPageSkeleton } from '../components/ui/Skeleton';
 import { AdsterraBanner300x250, AdsterraNativeBanner, AdsterraSmartlinkButton } from '../components/ads/adsterra';
 import { EpisodeCastSection } from '../components/cast/EpisodeCastSection';
 import { CastProfileModal, CastModalTarget } from '../components/cast/CastProfileModal';
+import { EpisodeRatingBox } from '../components/rating/EpisodeRatingBox';
 
 // Helper to ensure 100% white-label DevilMotion server presentation
 const formatServerLabel = (server: { id: string; name: string; whiteLabelName?: string }, index?: number): string => {
@@ -408,6 +409,8 @@ export const WatchPage: React.FC = () => {
 
   const inWatchlist = isInWatchlist(anime.id);
   const embedUrl = streamData?.stream?.embedUrl || null;
+  const canonicalAnimeId = String(anime.anilistId || anime.id || id || '');
+  const stableEpisodeId = `${canonicalAnimeId}:ep:${currentEpNum}`;
 
   return (
     <div
@@ -679,6 +682,13 @@ export const WatchPage: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Persistent Supabase Episode Rating System */}
+            <EpisodeRatingBox
+              animeId={canonicalAnimeId}
+              episodeId={stableEpisodeId}
+              episodeNumber={currentEpNum}
+            />
           </div>
 
           {/* Right Sidebar: Episode Selector & Playlist */}

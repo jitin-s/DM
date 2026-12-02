@@ -85,7 +85,7 @@ export const WatchlistPage: React.FC = () => {
                     <button
                       onClick={() => removeFromWatchlist(anime.id)}
                       title="Banish from Grimoire"
-                      className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-[#F01428] text-white/80 hover:text-white transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 shadow-md cursor-pointer"
+                      className="absolute top-10 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-[#F01428] text-white/80 hover:text-white transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 shadow-md cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -125,7 +125,7 @@ export const WatchlistPage: React.FC = () => {
                       <button
                         onClick={() => removeFromHistory(anime.id)}
                         title="Remove Footstep"
-                        className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-[#F01428] text-white/80 hover:text-white transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 shadow-md cursor-pointer"
+                        className="absolute top-10 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-[#F01428] text-white/80 hover:text-white transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 shadow-md cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

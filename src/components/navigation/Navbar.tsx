@@ -214,7 +214,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
       >
         <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 h-11 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Drawer Toggle + Brand Logo + Desktop Inline Search */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setIsDrawerOpen(true)}
@@ -238,7 +238,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
             </Link>
 
             {/* Desktop Inline Search Bar with Integrated Filter Pill & Suggestions */}
-            <div ref={searchBoxRef} className="relative hidden lg:block w-[220px] xl:w-[235px] 2xl:w-[290px]">
+            <div ref={searchBoxRef} className="relative hidden lg:block w-[190px] xl:w-[195px] 2xl:w-[270px] shrink-0">
               <form
                 onSubmit={handleInlineSubmit}
                 className="h-9 flex items-center bg-[#14141D] hover:bg-[#181823] border border-white/10 focus-within:border-[#F01428]/70 rounded-lg px-2.5 transition-colors shadow-inner"
@@ -279,7 +279,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                   className="ml-1 px-2 py-0.5 rounded-md bg-white/[0.08] hover:bg-[#F01428] text-[11px] font-bold text-[#E0E0EC] hover:text-white transition-colors shrink-0 flex items-center gap-1"
                 >
                   <SlidersHorizontal className="w-3 h-3" />
-                  <span>Filter</span>
+                  <span className="hidden 2xl:inline">Filter</span>
                 </Link>
               </form>
 
@@ -362,7 +362,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                     else if (link.path === '/schedule') api.preloadRouteChunk('schedule');
                     else if (link.path.startsWith('/filter')) api.preloadRouteChunk('filter');
                   }}
-                  className={`relative h-9 inline-flex items-center justify-center px-2.5 text-xs font-semibold leading-none rounded-lg transition-all duration-150 whitespace-nowrap ${
+                  className={`relative h-9 inline-flex items-center justify-center px-2 2xl:px-2.5 text-xs font-semibold leading-none rounded-lg transition-all duration-150 whitespace-nowrap ${
                     active
                       ? 'text-white bg-white/[0.08]'
                       : 'text-[#A8A8BC] hover:text-white hover:bg-white/[0.05]'
@@ -567,8 +567,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               <div className="pt-3 border-t border-white/[0.08]">
                 <AdsterraSmartlinkButton
                   variant="nav"
-                  label="⚡ VIP 4K Stream (No Buffer)"
-                  className="w-full justify-between px-3.5 py-2.5 text-xs"
+                  label="VIP 4K Stream"
+                  className="flex w-full h-10 justify-between px-3.5 text-xs"
                 />
               </div>
             </div>

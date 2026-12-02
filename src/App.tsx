@@ -102,14 +102,15 @@ export const App: React.FC = () => {
                   </Suspense>
                 }
               />
-              <Route
-                path="movies"
-                element={
-                  <Suspense fallback={<PageLoadingFallback />}>
-                    <MoviesPage />
-                  </Suspense>
-                }
-              />
+                <Route
+                  path="movies"
+                  element={
+                    <Suspense fallback={<PageLoadingFallback />}>
+                      <MoviesPage />
+                    </Suspense>
+                  }
+                />
+                <Route path="tv" element={<Navigate to="/filter?format=TV" replace />} />
               <Route
                 path="genres"
                 element={

@@ -174,7 +174,13 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({ items }) => {
 
             {/* Synopsis */}
             <p className="text-xs sm:text-sm md:text-base text-[#C8C8D8] line-clamp-2 sm:line-clamp-3 leading-relaxed max-w-2xl font-body">
-              {current.description || ''}
+              {(current.description || '')
+                .replace(/<br\s*\/?>/gi, ' ')
+                .replace(/<\/?[a-z][^>]*>/gi, '')
+                .replace(/&lt;[^&]*&gt;/gi, '')
+                .replace(/&nbsp;/gi, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()}
             </p>
 
             {/* Action Buttons */}

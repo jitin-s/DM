@@ -407,6 +407,65 @@ export const api = {
     }
   },
 
+  // --- PERSISTENT SUPABASE EPISODE RATINGS ---
+  async getEpisodeRatingStats(episodeId: string): Promise<{
+    episodeId: string;
+    averageRating: number | null;
+    totalRatings: number;
+    hasRatings: boolean;
+    userHasRated: boolean;
+    unavailable?: boolean;
+  }> {
+    try {
+      const res = await fetchWithTimeout(
+        `${API_BASE}/episode-ratings?episodeId=${encodeURIComponent(episodeId)}`,
+        { cache: 'no-store' },
+        8000
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch {
+      return {
+        episodeId,
+        averageRating: null,
+        totalRatings: 0,
+        hasRatings: false,
+        userHasRated: false,
+        unavailable: true,
+      };
+    }
+  },
+
+  async submitEpisodeRating(
+    animeId: string,
+    episodeId: string,
+    rating: number
+  ): Promise<{
+    success: boolean;
+    code?: string;
+    message: string;
+    episodeId?: string;
+    averageRating?: number | null;
+    totalRatings?: number;
+    hasRatings?: boolean;
+    userHasRated?: boolean;
+  }> {
+    const res = await fetchWithTimeout(
+      `${API_BASE}/episode-ratings`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ animeId, episodeId, rating }),
+      },
+      10000
+    );
+    const data = await res.json().catch(() => ({
+      success: false,
+      message: 'Unexpected response from rating server.',
+    }));
+    return data;
+  },
+
   async getAnimeEpisodes(id: string): Promise<any[]> {
     try {
       const data = await cachedFetchJson<any>(`${API_BASE}/anime/${id}/episodes`, 180);

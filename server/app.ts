@@ -8,6 +8,7 @@ import { animeRouter } from './routes/animeRoutes';
 import { streamRouter } from './routes/streamRoutes';
 import { userRouter } from './routes/userRoutes';
 import { adminRouter } from './routes/adminRoutes';
+import { ratingRouter } from './routes/ratingRoutes';
 import {
   securityHeaders,
   globalRateLimiter,
@@ -17,6 +18,9 @@ import {
 dotenv.config();
 
 export const app = express();
+
+// Trust the single immediate reverse proxy hop cleanly (Vercel edge / nginx)
+app.set('trust proxy', 1);
 
 // 0. Vercel Serverless Request URL Normalization
 app.use((req, res, next) => {
@@ -114,6 +118,7 @@ const mountApiRoutes = (prefix: string) => {
   app.use(`${prefix}/stream`, streamRouter);
   app.use(`${prefix}/user`, userRouter);
   app.use(`${prefix}/admin`, adminRouter);
+  app.use(`${prefix}/episode-ratings`, ratingRouter);
 };
 
 // Mount at /api for standard routing
