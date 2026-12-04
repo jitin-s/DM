@@ -139,10 +139,15 @@ export const ModerationQueueSection: React.FC = () => {
                 </div>
                 {r.comment?.anime_id && (
                   <Link
-                    to={`/anime/${r.comment.anime_id}`}
+                    to={
+                      r.comment?.episode_id && r.comment.episode_id.includes(':ep:')
+                        ? `/watch/${r.comment.anime_id}?ep=${r.comment.episode_id.split(':ep:')[1]}`
+                        : `/anime/${r.comment.anime_id}`
+                    }
                     className="text-[11px] text-[#F01428] hover:underline inline-flex items-center gap-1 font-semibold"
                   >
-                    Anime #{r.comment.anime_id} <ExternalLink className="w-3 h-3" />
+                    {r.comment?.episode_id ? `Episode (${r.comment.episode_id})` : `Anime #${r.comment.anime_id}`}{' '}
+                    <ExternalLink className="w-3 h-3" />
                   </Link>
                 )}
               </div>

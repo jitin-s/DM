@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Star, CheckCircle2, AlertCircle, Loader2, Lock } from 'lucide-react';
+import { Star, CheckCircle2, AlertCircle, Loader2, LogIn } from 'lucide-react';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 
 export interface EpisodeRatingStatsData {
   episodeId: string;
@@ -8,6 +9,7 @@ export interface EpisodeRatingStatsData {
   totalRatings: number;
   hasRatings: boolean;
   userHasRated: boolean;
+  userRating?: number | null;
   unavailable?: boolean;
 }
 
@@ -22,6 +24,7 @@ export const EpisodeRatingBox: React.FC<EpisodeRatingBoxProps> = ({
   episodeId,
   episodeNumber,
 }) => {
+  const { authState, user, getAccessToken, openAuthModal } = useAuth();
   const [stats, setStats] = useState<EpisodeRatingStatsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedStar, setSelectedStar] = useState<number>(0);
@@ -34,9 +37,8 @@ export const EpisodeRatingBox: React.FC<EpisodeRatingBoxProps> = ({
 
   const fetchReqRef = useRef(0);
 
-  // Immediately clear stale previous-episode ratings and fetch new episode's stats independently
   useEffect(() => {
-    if (!episodeId) return;
+    if (!episodeId || authState === 'INITIALIZING') return;
     const reqId = ++fetchReqRef.current;
 
     setStats(null);
@@ -45,11 +47,14 @@ export const EpisodeRatingBox: React.FC<EpisodeRatingBoxProps> = ({
     setHoveredStar(0);
     setFeedback(null);
 
-    api
-      .getEpisodeRatingStats(episodeId)
+    getAccessToken()
+      .then(token => api.getEpisodeRatingStats(episodeId, token))
       .then(data => {
         if (reqId !== fetchReqRef.current) return;
         setStats(data);
+        if (data.userRating && data.userRating >= 1 && data.userRating <= 5) {
+          setSelectedStar(data.userRating);
+        }
       })
       .catch(() => {
         if (reqId !== fetchReqRef.current) return;
@@ -59,6 +64,7 @@ export const EpisodeRatingBox: React.FC<EpisodeRatingBoxProps> = ({
           totalRatings: 0,
           hasRatings: false,
           userHasRated: false,
+          userRating: null,
           unavailable: true,
         });
       })
@@ -67,42 +73,55 @@ export const EpisodeRatingBox: React.FC<EpisodeRatingBoxProps> = ({
           setIsLoading(false);
         }
       });
-  }, [episodeId]);
+  }, [episodeId, user?.id, authState, getAccessToken]);
 
   const handleSubmit = async () => {
-    if (isSubmitting || stats?.userHasRated || selectedStar < 1 || selectedStar > 5) return;
+    if (isSubmitting || selectedStar < 1 || selectedStar > 5) return;
+
+    const token = await getAccessToken();
+    if (!token) {
+      openAuthModal(
+        'login',
+        {
+          type: 'rate',
+          animeId,
+          episodeId,
+          createdAt: Date.now(),
+        },
+        `Sign in to rate Episode ${episodeNumber}.`
+      );
+      return;
+    }
 
     const targetEpId = episodeId;
     setIsSubmitting(true);
     setFeedback(null);
 
     try {
-      const res = await api.submitEpisodeRating(animeId, targetEpId, selectedStar);
+      const res = await api.submitEpisodeRating(animeId, targetEpId, selectedStar, token);
       if (targetEpId !== episodeId) return;
+
+      if (res.code === 'AUTH_REQUIRED') {
+        openAuthModal(
+          'login',
+          { type: 'rate', animeId, episodeId, createdAt: Date.now() },
+          'Session expired. Please sign in again to submit your rating.'
+        );
+        return;
+      }
 
       if (res.success) {
         setStats({
           episodeId: targetEpId,
           averageRating: res.averageRating ?? stats?.averageRating ?? selectedStar,
-          totalRatings: res.totalRatings ?? ((stats?.totalRatings || 0) + 1),
+          totalRatings: res.totalRatings ?? (stats?.totalRatings || 0) + 1,
           hasRatings: true,
           userHasRated: true,
+          userRating: res.userRating ?? selectedStar,
         });
         setFeedback({
           type: 'success',
-          text: res.message || 'Rating submitted successfully',
-        });
-      } else if (res.code === 'ALREADY_RATED') {
-        setStats(prev => ({
-          episodeId: targetEpId,
-          averageRating: res.averageRating ?? prev?.averageRating ?? null,
-          totalRatings: res.totalRatings ?? prev?.totalRatings ?? 0,
-          hasRatings: Boolean(res.hasRatings ?? prev?.hasRatings),
-          userHasRated: true,
-        }));
-        setFeedback({
-          type: 'info',
-          text: res.message || 'You have already rated this episode',
+          text: res.message || 'Rating saved to your account',
         });
       } else {
         setFeedback({
@@ -120,14 +139,16 @@ export const EpisodeRatingBox: React.FC<EpisodeRatingBoxProps> = ({
     }
   };
 
-  const locked = Boolean(stats?.userHasRated);
   const serviceUnavailable = Boolean(stats?.unavailable);
   const activePreview = hoveredStar || selectedStar;
 
   return (
-    <div className="bg-[#121218] border border-white/[0.08] rounded-2xl p-4 sm:p-5 shadow-lg space-y-4">
+    <div
+      id="episode-rating"
+      className="bg-[#121218] border border-white/[0.08] rounded-2xl p-4 sm:p-5 shadow-lg space-y-4"
+    >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* Left: Heading & Live Supabase Public Rating Display */}
+        {/* Left: Heading & Public Rating Display */}
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <h3 className="text-sm sm:text-base font-bold text-white font-heading">
@@ -181,69 +202,87 @@ export const EpisodeRatingBox: React.FC<EpisodeRatingBoxProps> = ({
           )}
         </div>
 
-        {/* Right: Interactive 5-Star Selector + Submit Button */}
+        {/* Right: Interactive 5-Star Selector + Account Gate */}
         {!serviceUnavailable && (
           <div className="flex flex-wrap items-center gap-3">
-            {locked ? (
-              <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-xs font-semibold text-[#C4C4D4]">
-                <Lock className="w-3.5 h-3.5 text-emerald-400" />
-                <span>You have already rated this episode</span>
-              </div>
-            ) : (
-              <>
-                <div
-                  className="flex items-center gap-0.5 bg-[#191923] px-2 py-1 rounded-xl border border-white/10"
-                  onMouseLeave={() => setHoveredStar(0)}
-                  role="radiogroup"
-                  aria-label="Episode rating selector"
-                >
-                  {[1, 2, 3, 4, 5].map(star => {
-                    const active = star <= activePreview;
-                    return (
-                      <button
-                        key={star}
-                        type="button"
-                        disabled={isLoading || isSubmitting}
-                        onMouseEnter={() => setHoveredStar(star)}
-                        onClick={() => setSelectedStar(star)}
-                        aria-label={`Rate ${star} out of 5 stars`}
-                        aria-checked={selectedStar === star}
-                        role="radio"
-                        className="p-2 sm:p-1.5 rounded-lg hover:bg-white/[0.06] transition-transform active:scale-95 cursor-pointer disabled:opacity-50 touch-manipulation"
-                      >
-                        <Star
-                          className={`w-5 h-5 sm:w-5 sm:h-5 transition-colors ${
-                            active
-                              ? 'text-amber-400 fill-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.45)]'
-                              : 'text-[#4E4E63] hover:text-amber-300/70'
-                          }`}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
+            <div
+              className="flex items-center gap-0.5 bg-[#191923] px-2 py-1 rounded-xl border border-white/10"
+              onMouseLeave={() => setHoveredStar(0)}
+              role="radiogroup"
+              aria-label="Episode rating selector"
+            >
+              {[1, 2, 3, 4, 5].map(star => {
+                const active = star <= activePreview;
+                return (
+                  <button
+                    key={star}
+                    type="button"
+                    disabled={isLoading || isSubmitting}
+                    onMouseEnter={() => setHoveredStar(star)}
+                    onClick={() => {
+                      if (!user) {
+                        openAuthModal(
+                          'login',
+                          { type: 'rate', animeId, episodeId, createdAt: Date.now() },
+                          `Sign in to rate Episode ${episodeNumber}.`
+                        );
+                        return;
+                      }
+                      setSelectedStar(star);
+                    }}
+                    aria-label={`Rate ${star} out of 5 stars`}
+                    aria-checked={selectedStar === star}
+                    role="radio"
+                    className="p-2 sm:p-1.5 rounded-lg hover:bg-white/[0.06] transition-transform active:scale-95 cursor-pointer disabled:opacity-50 touch-manipulation"
+                  >
+                    <Star
+                      className={`w-5 h-5 sm:w-5 sm:h-5 transition-colors ${
+                        active
+                          ? 'text-amber-400 fill-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.45)]'
+                          : 'text-[#4E4E63] hover:text-amber-300/70'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
 
-                {selectedStar > 0 && (
-                  <span className="text-xs font-bold text-amber-400 tabular-nums">
-                    {selectedStar} / 5
-                  </span>
+            {selectedStar > 0 && (
+              <span className="text-xs font-bold text-amber-400 tabular-nums">
+                {selectedStar} / 5
+              </span>
+            )}
+
+            {user ? (
+              <button
+                type="button"
+                disabled={isLoading || isSubmitting || selectedStar < 1}
+                onClick={handleSubmit}
+                className="h-9 px-4 rounded-xl bg-[#F01428] hover:bg-[#D01020] disabled:bg-[#232330] disabled:text-[#6C6C80] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:cursor-not-allowed shadow-md shadow-[#F01428]/20 disabled:shadow-none"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...
+                  </>
+                ) : (
+                  <span>{stats?.userHasRated ? 'Update Rating' : 'Submit Rating'}</span>
                 )}
-
-                <button
-                  type="button"
-                  disabled={isLoading || isSubmitting || selectedStar < 1}
-                  onClick={handleSubmit}
-                  className="h-9 px-4 rounded-xl bg-[#F01428] hover:bg-[#D01020] disabled:bg-[#232330] disabled:text-[#6C6C80] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:cursor-not-allowed shadow-md shadow-[#F01428]/20 disabled:shadow-none"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Submitting...
-                    </>
-                  ) : (
-                    <span>Submit Rating</span>
-                  )}
-                </button>
-              </>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  openAuthModal(
+                    'login',
+                    { type: 'rate', animeId, episodeId, createdAt: Date.now() },
+                    `Sign in to rate Episode ${episodeNumber}.`
+                  )
+                }
+                className="h-9 px-3.5 rounded-xl bg-white/[0.06] hover:bg-[#F01428] border border-white/10 hover:border-[#F01428] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In to Rate</span>
+              </button>
             )}
           </div>
         )}

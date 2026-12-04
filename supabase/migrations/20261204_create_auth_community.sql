@@ -1,6 +1,7 @@
--- ============================================================================
--- DevilMotion — Authentication, Profiles, Comments & Account-Based Reactions
--- Migration: 20261204_create_auth_community.sql
+-- Superseded/extended cleanly by 20261205_unified_auth_community_no_ip.sql
+-- See 20261205_unified_auth_community_no_ip.sql for the complete unified schema
+-- covering profiles, anime+episode comments, votes, anime_reactions, episode_reactions,
+-- zero-IP episode_ratings, comment_reports, triggers, RLS policies, and RPCs.
 --
 -- Architecture & Storage Rules:
 --   - All community interactions are tied strictly to Supabase auth.users UUIDs.

@@ -9,6 +9,8 @@ import React, {
 import type { Session, User } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../lib/supabaseClient';
 
+export type AuthStatus = 'INITIALIZING' | 'LOGGED_OUT' | 'LOGGED_IN';
+
 export interface UserProfile {
   id: string;
   username: string;
@@ -18,9 +20,20 @@ export interface UserProfile {
   createdAt?: string;
 }
 
+export interface PendingAuthIntent {
+  type: 'comment' | 'reply' | 'vote' | 'react' | 'rate' | 'watchlist';
+  animeId?: string;
+  episodeId?: string;
+  targetId?: string | number;
+  draftText?: string;
+  returnPath?: string;
+  createdAt: number;
+}
+
 export type AuthModalMode = 'login' | 'signup' | 'forgot' | 'reset';
 
 interface AuthContextValue {
+  authState: AuthStatus;
   user: User | null;
   session: Session | null;
   profile: UserProfile | null;
@@ -29,14 +42,25 @@ interface AuthContextValue {
   isAuthModalOpen: boolean;
   authModalMode: AuthModalMode;
   authBannerMessage: string | null;
+  pendingIntent: PendingAuthIntent | null;
   isProfileModalOpen: boolean;
-  openAuthModal: (mode?: AuthModalMode, pendingAction?: () => void, bannerMessage?: string | null) => void;
+  openAuthModal: (
+    mode?: AuthModalMode,
+    pendingActionOrIntent?: (() => void) | PendingAuthIntent,
+    bannerMessage?: string | null
+  ) => void;
   closeAuthModal: () => void;
   setAuthModalMode: (mode: AuthModalMode) => void;
+  clearPendingIntent: () => void;
   openProfileModal: () => void;
   closeProfileModal: () => void;
   refreshProfile: () => Promise<UserProfile | null>;
-  updateProfile: (updates: { username?: string; displayName?: string; avatarUrl?: string | null }) => Promise<{ success: boolean; error?: string }>;
+  syncSessionFromClient: () => Promise<Session | null>;
+  updateProfile: (updates: {
+    username?: string;
+    displayName?: string | null;
+    avatarUrl?: string | null;
+  }) => Promise<{ success: boolean; error?: string }>;
   signOut: () => Promise<void>;
   getAccessToken: () => Promise<string | null>;
 }
@@ -44,6 +68,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const OAUTH_RETURN_KEY = 'dm_auth_return_to';
+const PENDING_INTENT_KEY = 'dm_auth_pending_intent';
+const PENDING_INTENT_TTL_MS = 15 * 60 * 1000;
 
 export function saveOAuthReturnPath() {
   try {
@@ -69,48 +95,164 @@ export function popOAuthReturnPath(): string {
   return '/';
 }
 
+function savePendingIntentStorage(intent: PendingAuthIntent | null) {
+  try {
+    if (!intent) {
+      sessionStorage.removeItem(PENDING_INTENT_KEY);
+    } else {
+      sessionStorage.setItem(PENDING_INTENT_KEY, JSON.stringify(intent));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readPendingIntentStorage(): PendingAuthIntent | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_INTENT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingAuthIntent;
+    if (!parsed || !parsed.type || Date.now() - Number(parsed.createdAt || 0) > PENDING_INTENT_TTL_MS) {
+      sessionStorage.removeItem(PENDING_INTENT_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Derive an immediate UI profile from Supabase auth user metadata so avatar and username
+ * appear right away on OAuth / Email sign-in without waiting for secondary database queries.
+ */
+export function deriveFallbackProfile(authUser: User): UserProfile {
+  const meta = (authUser.user_metadata || {}) as Record<string, any>;
+  const rawSlug = String(
+    meta.preferred_username || meta.user_name || meta.username || authUser.email?.split('@')[0] || 'slayer'
+  )
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 14);
+  const username = rawSlug.length >= 3 ? rawSlug : `u_${authUser.id.replace(/-/g, '').slice(0, 8)}`;
+  const displayName =
+    String(
+      meta.full_name || meta.name || meta.user_name || meta.preferred_username || authUser.email?.split('@')[0] || username
+    )
+      .trim()
+      .slice(0, 40) || username;
+  const avatarUrl =
+    (typeof meta.avatar_url === 'string' && meta.avatar_url) ||
+    (typeof meta.picture === 'string' && meta.picture) ||
+    null;
+
+  return {
+    id: authUser.id,
+    username,
+    displayName,
+    avatarUrl,
+    role: 'user',
+    createdAt: authUser.created_at,
+  };
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [authState, setAuthState] = useState<AuthStatus>('INITIALIZING');
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [isConfigured, setIsConfigured] = useState(true);
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
   const [authBannerMessage, setAuthBannerMessage] = useState<string | null>(null);
+  const [pendingIntent, setPendingIntent] = useState<PendingAuthIntent | null>(() => readPendingIntentStorage());
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   const pendingActionRef = useRef<(() => void) | null>(null);
 
-  const fetchBackendProfile = useCallback(async (accessToken: string): Promise<UserProfile | null> => {
-    try {
-      const res = await fetch('/api/community/profile', {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        cache: 'no-store',
-      });
-      if (res.status === 401) {
-        return null;
+  const fetchBackendProfile = useCallback(
+    async (accessToken: string, authUser?: User | null): Promise<UserProfile | null> => {
+      try {
+        const res = await fetch('/api/community/profile', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: 'no-store',
+        });
+
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data?.profile) {
+            const p: UserProfile = {
+              id: data.profile.id,
+              username: data.profile.username,
+              displayName: data.profile.display_name || data.profile.username,
+              avatarUrl: data.profile.avatar_url || null,
+              role: data.profile.role || 'user',
+              createdAt: data.profile.created_at,
+            };
+            setProfile(p);
+            return p;
+          }
+        }
+      } catch {
+        // Fallback cleanly to direct Supabase query below
       }
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (data?.profile) {
-        const p: UserProfile = {
-          id: data.profile.id,
-          username: data.profile.username,
-          displayName: data.profile.display_name,
-          avatarUrl: data.profile.avatar_url || null,
-          role: data.profile.role || 'user',
-          createdAt: data.profile.created_at,
-        };
-        setProfile(p);
-        return p;
+
+      // Direct RLS fallback via centralized Supabase client if backend route is unavailable
+      if (authUser?.id) {
+        try {
+          const client = await getSupabaseClient();
+          if (client) {
+            const { data: row } = await client
+              .from('profiles')
+              .select('id, username, display_name, avatar_url, role, created_at')
+              .eq('id', authUser.id)
+              .maybeSingle();
+
+            if (row) {
+              const p: UserProfile = {
+                id: row.id,
+                username: row.username,
+                displayName: row.display_name || row.username,
+                avatarUrl: row.avatar_url || null,
+                role: (row.role as 'user' | 'moderator' | 'admin') || 'user',
+                createdAt: row.created_at,
+              };
+              setProfile(p);
+              return p;
+            }
+          }
+        } catch {
+          // Use derived profile fallback so UI remains consistently logged-in
+        }
+
+        const fallback = deriveFallbackProfile(authUser);
+        setProfile(prev => (prev && prev.id === authUser.id ? prev : fallback));
+        return fallback;
       }
+
       return null;
-    } catch {
-      return null;
-    }
-  }, []);
+    },
+    []
+  );
+
+  const applySessionState = useCallback(
+    async (nextSession: Session | null) => {
+      setSession(nextSession);
+      const nextUser = nextSession?.user || null;
+      setUser(nextUser);
+
+      if (nextSession?.access_token && nextUser) {
+        setAuthState('LOGGED_IN');
+        setProfile(prev => (prev && prev.id === nextUser.id ? prev : deriveFallbackProfile(nextUser)));
+        await fetchBackendProfile(nextSession.access_token, nextUser);
+      } else {
+        setAuthState('LOGGED_OUT');
+        setProfile(null);
+      }
+    },
+    [fetchBackendProfile]
+  );
 
   useEffect(() => {
     let active = true;
@@ -120,7 +262,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!active) return;
       if (!client) {
         setIsConfigured(false);
-        setIsLoading(false);
+        setAuthState('LOGGED_OUT');
         return;
       }
 
@@ -129,39 +271,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { data } = await client.auth.getSession();
       if (!active) return;
 
-      const initSession = data?.session || null;
-      setSession(initSession);
-      setUser(initSession?.user || null);
-
-      if (initSession?.access_token) {
-        await fetchBackendProfile(initSession.access_token);
-      }
-
-      if (active) setIsLoading(false);
+      await applySessionState(data?.session || null);
 
       const { data: listenerData } = client.auth.onAuthStateChange(async (event, nextSession) => {
         if (!active) return;
-        setSession(nextSession);
-        setUser(nextSession?.user || null);
 
         if (event === 'PASSWORD_RECOVERY') {
           setAuthModalMode('reset');
           setIsAuthModalOpen(true);
         }
 
-        if (nextSession?.access_token) {
-          await fetchBackendProfile(nextSession.access_token);
+        await applySessionState(nextSession);
+        if (!active) return;
+
+        if (nextSession?.access_token && nextSession?.user) {
           if (event === 'SIGNED_IN') {
             setIsAuthModalOpen(false);
             setAuthBannerMessage(null);
+            // Only invoke safe UI continuity helpers (opening reply/composer focus), revalidated inside handlers
             const action = pendingActionRef.current;
             pendingActionRef.current = null;
             if (action) {
-              setTimeout(() => action(), 60);
+              setTimeout(() => action(), 80);
             }
           }
-        } else {
-          setProfile(null);
+        } else if (event === 'SIGNED_OUT') {
+          pendingActionRef.current = null;
+          setPendingIntent(null);
+          savePendingIntentStorage(null);
+          setIsProfileModalOpen(false);
         }
       });
 
@@ -172,11 +310,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       active = false;
       subscription?.unsubscribe();
     };
-  }, [fetchBackendProfile]);
+  }, [applySessionState]);
+
+  const syncSessionFromClient = useCallback(async (): Promise<Session | null> => {
+    const client = await getSupabaseClient();
+    if (!client) return null;
+    const { data } = await client.auth.getSession();
+    const current = data?.session || null;
+    await applySessionState(current);
+    return current;
+  }, [applySessionState]);
 
   const openAuthModal = useCallback(
-    (mode: AuthModalMode = 'login', pendingAction?: () => void, bannerMessage: string | null = null) => {
-      pendingActionRef.current = pendingAction || null;
+    (
+      mode: AuthModalMode = 'login',
+      pendingActionOrIntent?: (() => void) | PendingAuthIntent,
+      bannerMessage: string | null = null
+    ) => {
+      if (typeof pendingActionOrIntent === 'function') {
+        pendingActionRef.current = pendingActionOrIntent;
+      } else if (pendingActionOrIntent && typeof pendingActionOrIntent === 'object') {
+        pendingActionRef.current = null;
+        const intentObj: PendingAuthIntent = {
+          ...pendingActionOrIntent,
+          returnPath: pendingActionOrIntent.returnPath || window.location.pathname + window.location.search,
+          createdAt: Date.now(),
+        };
+        setPendingIntent(intentObj);
+        savePendingIntentStorage(intentObj);
+      } else {
+        pendingActionRef.current = null;
+      }
+      saveOAuthReturnPath();
       setAuthModalMode(mode);
       setAuthBannerMessage(bannerMessage);
       setIsAuthModalOpen(true);
@@ -190,6 +355,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsAuthModalOpen(false);
   }, []);
 
+  const clearPendingIntent = useCallback(() => {
+    setPendingIntent(null);
+    savePendingIntentStorage(null);
+  }, []);
+
   const openProfileModal = useCallback(() => setIsProfileModalOpen(true), []);
   const closeProfileModal = useCallback(() => setIsProfileModalOpen(false), []);
 
@@ -201,19 +371,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSession(null);
       setUser(null);
       setProfile(null);
+      setAuthState('LOGGED_OUT');
       return null;
     }
     return data.session.access_token;
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    const token = await getAccessToken();
-    if (!token) return null;
-    return fetchBackendProfile(token);
-  }, [getAccessToken, fetchBackendProfile]);
+    const client = await getSupabaseClient();
+    if (!client) return null;
+    const { data } = await client.auth.getSession();
+    if (!data?.session?.access_token || !data?.session?.user) {
+      setAuthState('LOGGED_OUT');
+      setUser(null);
+      setSession(null);
+      setProfile(null);
+      return null;
+    }
+    setSession(data.session);
+    setUser(data.session.user);
+    setAuthState('LOGGED_IN');
+    return fetchBackendProfile(data.session.access_token, data.session.user);
+  }, [fetchBackendProfile]);
 
   const updateProfile = useCallback(
-    async (updates: { username?: string; displayName?: string; avatarUrl?: string | null }) => {
+    async (updates: { username?: string; displayName?: string | null; avatarUrl?: string | null }) => {
       const token = await getAccessToken();
       if (!token) {
         openAuthModal('login', undefined, 'Your session has expired. Please sign in again.');
@@ -237,7 +419,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProfile({
           id: data.profile.id,
           username: data.profile.username,
-          displayName: data.profile.display_name,
+          displayName: data.profile.display_name || data.profile.username,
           avatarUrl: data.profile.avatar_url || null,
           role: data.profile.role || 'user',
           createdAt: data.profile.created_at,
@@ -251,17 +433,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = useCallback(async () => {
     const client = await getSupabaseClient();
     if (client) {
-      await client.auth.signOut();
+      await client.auth.signOut().catch(() => {});
     }
+    pendingActionRef.current = null;
+    setPendingIntent(null);
+    savePendingIntentStorage(null);
     setUser(null);
     setSession(null);
     setProfile(null);
+    setAuthState('LOGGED_OUT');
     setIsProfileModalOpen(false);
   }, []);
+
+  const isLoading = authState === 'INITIALIZING';
 
   return (
     <AuthContext.Provider
       value={{
+        authState,
         user,
         session,
         profile,
@@ -270,13 +459,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthModalOpen,
         authModalMode,
         authBannerMessage,
+        pendingIntent,
         isProfileModalOpen,
         openAuthModal,
         closeAuthModal,
         setAuthModalMode,
+        clearPendingIntent,
         openProfileModal,
         closeProfileModal,
         refreshProfile,
+        syncSessionFromClient,
         updateProfile,
         signOut,
         getAccessToken,

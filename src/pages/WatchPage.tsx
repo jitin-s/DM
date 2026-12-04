@@ -26,7 +26,10 @@ import { AdsterraBanner300x250, AdsterraNativeBanner, AdsterraSmartlinkButton } 
 import { EpisodeCastSection } from '../components/cast/EpisodeCastSection';
 import { CastProfileModal, CastModalTarget } from '../components/cast/CastProfileModal';
 import { EpisodeRatingBox } from '../components/rating/EpisodeRatingBox';
+import { EpisodeReactionsSection } from '../components/community/EpisodeReactionsSection';
+import { CommentsSection } from '../components/community/CommentsSection';
 import { ShareBar } from '../components/common/ShareBar';
+import { getCanonicalAnimeId, getCanonicalEpisodeId } from '../utils/episodeIdentity';
 
 // Helper to ensure 100% white-label DevilMotion server presentation
 const formatServerLabel = (server: { id: string; name: string; whiteLabelName?: string }, index?: number): string => {
@@ -410,8 +413,8 @@ export const WatchPage: React.FC = () => {
 
   const inWatchlist = isInWatchlist(anime.id);
   const embedUrl = streamData?.stream?.embedUrl || null;
-  const canonicalAnimeId = String(anime.anilistId || anime.id || id || '');
-  const stableEpisodeId = `${canonicalAnimeId}:ep:${currentEpNum}`;
+  const canonicalAnimeId = getCanonicalAnimeId(anime, id);
+  const stableEpisodeId = getCanonicalEpisodeId(canonicalAnimeId, currentEpNum, currentEpisode);
 
   return (
     <div
@@ -684,7 +687,13 @@ export const WatchPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Persistent Supabase Episode Rating System */}
+            {/* Persistent Episode Reactions & Star Rating (Supabase UUID) */}
+            <EpisodeReactionsSection
+              animeId={canonicalAnimeId}
+              episodeId={stableEpisodeId}
+              episodeNumber={currentEpNum}
+            />
+
             <EpisodeRatingBox
               animeId={canonicalAnimeId}
               episodeId={stableEpisodeId}
@@ -700,6 +709,15 @@ export const WatchPage: React.FC = () => {
               }`}
               description="Watch on DevilMotion in Ultra HD"
               label={`Share Episode ${currentEpNum}`}
+            />
+
+            {/* Episode-Specific Comments & Replies (Isolated Per Episode) */}
+            <CommentsSection
+              key={stableEpisodeId}
+              scope="episode"
+              animeId={canonicalAnimeId}
+              episodeId={stableEpisodeId}
+              episodeNumber={currentEpNum}
             />
           </div>
 

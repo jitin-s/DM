@@ -16,6 +16,7 @@ import { getSupabaseClient } from '../../lib/supabaseClient';
 
 export const ProfileModal: React.FC = () => {
   const {
+    authState,
     user,
     profile,
     isProfileModalOpen,
@@ -34,7 +35,7 @@ export const ProfileModal: React.FC = () => {
   useEffect(() => {
     if (profile) {
       setUsername(profile.username);
-      setDisplayName(profile.displayName);
+      setDisplayName(profile.displayName || '');
       setAvatarUrl(profile.avatarUrl || '');
       setFeedback(null);
     }
@@ -49,7 +50,7 @@ export const ProfileModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [isProfileModalOpen, closeProfileModal]);
 
-  if (!isProfileModalOpen || !user || !profile) return null;
+  if (!isProfileModalOpen || authState !== 'LOGGED_IN' || !user || !profile) return null;
 
   const linkedProviders = new Set(
     (user.identities || []).map((id: any) => String(id.provider || '').toLowerCase())
@@ -61,8 +62,8 @@ export const ProfileModal: React.FC = () => {
     setSaving(true);
     try {
       const res = await updateProfile({
-        username: username.trim(),
-        displayName: displayName.trim(),
+        username: username.trim().slice(0, 20),
+        displayName: displayName.trim().slice(0, 40) || null,
         avatarUrl: avatarUrl.trim() || null,
       });
       if (res.success) {
@@ -167,20 +168,22 @@ export const ProfileModal: React.FC = () => {
           <form onSubmit={handleSave} className="space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#C4C4D4]">Username</label>
+                <label className="text-xs font-semibold text-[#C4C4D4]">Username (max 20)</label>
                 <input
                   type="text"
                   required
+                  minLength={3}
+                  maxLength={20}
                   value={username}
                   onChange={e => setUsername(e.target.value)}
                   className="w-full h-10 px-3 rounded-xl bg-[#181823] border border-white/10 focus:border-[#F01428] text-sm text-white focus:outline-none"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#C4C4D4]">Display Name</label>
+                <label className="text-xs font-semibold text-[#C4C4D4]">Display Name (optional)</label>
                 <input
                   type="text"
-                  required
+                  maxLength={40}
                   value={displayName}
                   onChange={e => setDisplayName(e.target.value)}
                   className="w-full h-10 px-3 rounded-xl bg-[#181823] border border-white/10 focus:border-[#F01428] text-sm text-white focus:outline-none"

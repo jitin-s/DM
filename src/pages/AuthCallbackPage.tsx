@@ -7,7 +7,7 @@ import { useAuth, popOAuthReturnPath } from '../context/AuthContext';
 export const AuthCallbackPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { openAuthModal, refreshProfile } = useAuth();
+  const { openAuthModal, syncSessionFromClient, refreshProfile } = useAuth();
 
   useEffect(() => {
     let active = true;
@@ -18,12 +18,15 @@ export const AuthCallbackPage: React.FC = () => {
     const finalize = async () => {
       const client = await getSupabaseClient();
       if (client) {
+        // Check existing session first because detectSessionInUrl:true may already exchange ?code=...
+        const { data: existingData } = await client.auth.getSession();
         const code = searchParams.get('code');
-        if (code) {
+
+        if (!existingData?.session && code) {
           await client.auth.exchangeCodeForSession(code).catch(() => {});
-        } else {
-          await client.auth.getSession().catch(() => {});
         }
+
+        await syncSessionFromClient().catch(() => {});
         await refreshProfile().catch(() => {});
       }
 
@@ -41,7 +44,7 @@ export const AuthCallbackPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [navigate, openAuthModal, refreshProfile, searchParams]);
+  }, [navigate, openAuthModal, syncSessionFromClient, refreshProfile, searchParams]);
 
   return (
     <div className="min-h-[65vh] flex flex-col items-center justify-center gap-3 px-4">

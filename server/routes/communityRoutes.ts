@@ -4,11 +4,12 @@ import { sanitizeString } from '../middleware/security';
 
 export const communityRouter = Router();
 
-const VALID_ANIME_ID = /^[a-zA-Z0-9_-]{1,100}$/;
-const VALID_USERNAME = /^[a-zA-Z0-9_]{3,30}$/;
+const VALID_ANIME_ID = /^[a-zA-Z0-9:_-]{1,40}$/;
+const VALID_EPISODE_ID = /^[a-zA-Z0-9:_-]{3,80}$/;
+const VALID_USERNAME = /^[a-zA-Z0-9_]{3,20}$/;
 
 // ============================================================================
-// Account-Based (UUID) Anti-Spam Rate Limiting — ZERO IP usage for reactions/comments
+// Account-Based (UUID) Anti-Spam Rate Limiting — ZERO IP usage anywhere
 // ============================================================================
 interface UserRateEntry {
   count: number;
@@ -170,22 +171,23 @@ async function ensureProfileExists(user: any) {
   if (existing) return existing;
 
   const meta = user.user_metadata || {};
-  const rawDisplay = String(
-    meta.full_name || meta.name || meta.user_name || meta.preferred_username || user.email?.split('@')[0] || 'Slayer'
-  )
-    .trim()
-    .slice(0, 50) || 'DevilSlayer';
+  const rawDisplay =
+    String(
+      meta.full_name || meta.name || meta.user_name || meta.preferred_username || user.email?.split('@')[0] || 'Slayer'
+    )
+      .trim()
+      .slice(0, 40) || 'DevilSlayer';
 
   const baseSlug = String(
     meta.preferred_username || meta.user_name || user.email?.split('@')[0] || 'slayer'
   )
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, '')
-    .slice(0, 20);
+    .slice(0, 12);
 
   const safeSlug = baseSlug.length >= 3 ? baseSlug : 'slayer';
   const uniqueSuffix = String(user.id).replace(/-/g, '').slice(0, 6);
-  const candidateUsername = `${safeSlug}_${uniqueSuffix}`;
+  const candidateUsername = `${safeSlug}_${uniqueSuffix}`.slice(0, 20);
   const avatarUrl = meta.avatar_url || meta.picture || null;
 
   const { data: created } = await admin
@@ -241,27 +243,20 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
 
     const updates: Record<string, any> = {};
     if (req.body.username !== undefined) {
-      const username = sanitizeString(req.body.username, 30);
+      const username = sanitizeString(req.body.username, 20);
       if (!VALID_USERNAME.test(username)) {
         return res.status(400).json({
           success: false,
           code: 'INVALID_USERNAME',
-          error: 'Username must be 3-30 characters (letters, numbers, and underscores only).',
+          error: 'Username must be 3-20 characters (letters, numbers, and underscores only).',
         });
       }
       updates.username = username;
     }
 
     if (req.body.displayName !== undefined) {
-      const displayName = sanitizeString(req.body.displayName, 50);
-      if (!displayName || displayName.length < 1) {
-        return res.status(400).json({
-          success: false,
-          code: 'INVALID_DISPLAY_NAME',
-          error: 'Display name is required (max 50 characters).',
-        });
-      }
-      updates.display_name = displayName;
+      const displayName = sanitizeString(req.body.displayName, 40);
+      updates.display_name = displayName || null;
     }
 
     if (req.body.avatarUrl !== undefined) {
@@ -307,15 +302,22 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
 });
 
 // ============================================================================
-// Account-Based Anime Reactions (1=Love, 2=Amazing, 3=Funny, 4=Sad, 5=Angry)
+// Account-Based Reactions Helpers (Anime + Episode Scoped)
+// 1=Love, 2=Amazing, 3=Funny, 4=Sad, 5=Angry
 // ============================================================================
-async function buildReactionSummary(animeId: string, viewerId?: string | null) {
+async function buildReactionSummary(
+  scope: 'anime' | 'episode',
+  targetId: string,
+  viewerId?: string | null
+) {
   const admin = SupabaseService.getAdminClient();
-  const { data, error } = await admin.rpc('get_anime_reaction_summary', {
-    p_anime_id: animeId,
-    p_viewer_id: viewerId || null,
-  });
+  const rpcName = scope === 'episode' ? 'get_episode_reaction_summary' : 'get_anime_reaction_summary';
+  const rpcArgs =
+    scope === 'episode'
+      ? { p_episode_id: targetId, p_viewer_id: viewerId || null }
+      : { p_anime_id: targetId, p_viewer_id: viewerId || null };
 
+  const { data, error } = await admin.rpc(rpcName, rpcArgs);
   if (error) throw error;
 
   const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -332,12 +334,54 @@ async function buildReactionSummary(animeId: string, viewerId?: string | null) {
     }
   }
 
-  return { animeId, counts, userReaction, total };
+  return scope === 'episode'
+    ? { episodeId: targetId, counts, userReaction, total }
+    : { animeId: targetId, counts, userReaction, total };
 }
 
+async function handleToggleReaction(
+  scope: 'anime' | 'episode',
+  targetId: string,
+  rawReaction: unknown,
+  user: any
+) {
+  await ensureProfileExists(user);
+  const admin = SupabaseService.getAdminClient();
+  const table = scope === 'episode' ? 'episode_reactions' : 'anime_reactions';
+  const idColumn = scope === 'episode' ? 'episode_id' : 'anime_id';
+  const conflictTarget = scope === 'episode' ? 'episode_id,user_id' : 'anime_id,user_id';
+
+  const { data: existing } = await admin
+    .from(table)
+    .select('reaction')
+    .eq('user_id', user.id)
+    .eq(idColumn, targetId)
+    .maybeSingle();
+
+  const wantRemove = rawReaction === null || rawReaction === 0;
+  const code = Number(rawReaction);
+
+  if (!wantRemove && (!Number.isInteger(code) || code < 1 || code > 5)) {
+    return { status: 400, body: { success: false, error: 'Reaction must be an integer from 1 to 5.' } };
+  }
+
+  if (wantRemove || (existing && Number(existing.reaction) === code)) {
+    await admin.from(table).delete().eq('user_id', user.id).eq(idColumn, targetId);
+  } else {
+    const { error } = await admin
+      .from(table)
+      .upsert({ [idColumn]: targetId, user_id: user.id, reaction: code }, { onConflict: conflictTarget });
+    if (error) throw error;
+  }
+
+  const summary = await buildReactionSummary(scope, targetId, user.id);
+  return { status: 200, body: { success: true, ...summary } };
+}
+
+// Anime-Level Reactions
 communityRouter.get('/anime/:animeId/reactions', optionalAuth, async (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'private, no-store');
-  const animeId = sanitizeString(req.params.animeId, 100);
+  const animeId = sanitizeString(req.params.animeId, 40);
   if (!VALID_ANIME_ID.test(animeId)) {
     return res.status(400).json({ error: 'Invalid anime identifier.' });
   }
@@ -353,10 +397,10 @@ communityRouter.get('/anime/:animeId/reactions', optionalAuth, async (req: Reque
 
   try {
     const viewerId = (req as any).supabaseUser?.id || null;
-    const summary = await buildReactionSummary(animeId, viewerId);
+    const summary = await buildReactionSummary('anime', animeId, viewerId);
     return res.json(summary);
   } catch (err: any) {
-    console.warn('[Community] Reaction summary error:', err?.message);
+    console.warn('[Community] Anime reaction summary error:', err?.message);
     return res.json({
       animeId,
       counts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
@@ -368,7 +412,7 @@ communityRouter.get('/anime/:animeId/reactions', optionalAuth, async (req: Reque
 });
 
 communityRouter.post('/anime/:animeId/reactions', requireAuth, interactionLimiter, async (req: Request, res: Response) => {
-  const animeId = sanitizeString(req.params.animeId, 100);
+  const animeId = sanitizeString(req.params.animeId, 40);
   if (!VALID_ANIME_ID.test(animeId)) {
     return res.status(400).json({ success: false, error: 'Invalid anime identifier.' });
   }
@@ -376,53 +420,206 @@ communityRouter.post('/anime/:animeId/reactions', requireAuth, interactionLimite
     return res.status(503).json({ success: false, error: 'Community service unavailable.' });
   }
 
-  const rawReaction = req.body?.reaction;
-  const user = (req as any).supabaseUser;
-  const admin = SupabaseService.getAdminClient();
-
   try {
-    await ensureProfileExists(user);
-
-    const { data: existing } = await admin
-      .from('anime_reactions')
-      .select('reaction')
-      .eq('user_id', user.id)
-      .eq('anime_id', animeId)
-      .maybeSingle();
-
-    const wantRemove = rawReaction === null || rawReaction === 0;
-    const code = Number(rawReaction);
-
-    if (!wantRemove && (!Number.isInteger(code) || code < 1 || code > 5)) {
-      return res.status(400).json({ success: false, error: 'Reaction must be an integer from 1 to 5.' });
-    }
-
-    if (wantRemove || (existing && Number(existing.reaction) === code)) {
-      await admin
-        .from('anime_reactions')
-        .delete()
-        .eq('user_id', user.id)
-        .eq('anime_id', animeId);
-    } else {
-      await admin
-        .from('anime_reactions')
-        .upsert({ user_id: user.id, anime_id: animeId, reaction: code }, { onConflict: 'user_id,anime_id' });
-    }
-
-    const summary = await buildReactionSummary(animeId, user.id);
-    return res.json({ success: true, ...summary });
+    const result = await handleToggleReaction('anime', animeId, req.body?.reaction, (req as any).supabaseUser);
+    return res.status(result.status).json(result.body);
   } catch (err: any) {
-    console.warn('[Community] Reaction write error:', err?.message);
+    console.warn('[Community] Anime reaction write error:', err?.message);
     return res.status(500).json({ success: false, error: 'Failed to update anime reaction.' });
   }
 });
 
+// Episode-Level Reactions
+communityRouter.get('/episodes/:episodeId/reactions', optionalAuth, async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const episodeId = sanitizeString(req.params.episodeId, 80);
+  if (!VALID_EPISODE_ID.test(episodeId)) {
+    return res.status(400).json({ error: 'Invalid episode identifier.' });
+  }
+  if (!SupabaseService.isConfigured()) {
+    return res.json({
+      episodeId,
+      counts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+      userReaction: null,
+      total: 0,
+      unavailable: true,
+    });
+  }
+
+  try {
+    const viewerId = (req as any).supabaseUser?.id || null;
+    const summary = await buildReactionSummary('episode', episodeId, viewerId);
+    return res.json(summary);
+  } catch (err: any) {
+    console.warn('[Community] Episode reaction summary error:', err?.message);
+    return res.json({
+      episodeId,
+      counts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+      userReaction: null,
+      total: 0,
+      unavailable: true,
+    });
+  }
+});
+
+communityRouter.post('/episodes/:episodeId/reactions', requireAuth, interactionLimiter, async (req: Request, res: Response) => {
+  const episodeId = sanitizeString(req.params.episodeId, 80);
+  if (!VALID_EPISODE_ID.test(episodeId)) {
+    return res.status(400).json({ success: false, error: 'Invalid episode identifier.' });
+  }
+  if (!SupabaseService.isConfigured()) {
+    return res.status(503).json({ success: false, error: 'Community service unavailable.' });
+  }
+
+  try {
+    const result = await handleToggleReaction('episode', episodeId, req.body?.reaction, (req as any).supabaseUser);
+    return res.status(result.status).json(result.body);
+  } catch (err: any) {
+    console.warn('[Community] Episode reaction write error:', err?.message);
+    return res.status(500).json({ success: false, error: 'Failed to update episode reaction.' });
+  }
+});
+
 // ============================================================================
-// Anime Comments & Replies (Paginated 20/page, Non-N+1, UUID Votes)
+// Comments & Replies Helpers (Strictly Isolated Anime vs Episode Scopes)
 // ============================================================================
+async function fetchCommentsPage(params: {
+  animeId: string;
+  episodeId: string | null;
+  sort: 'newest' | 'most_liked';
+  limit: number;
+  offset: number;
+  parentId: number | null;
+  viewerId: string | null;
+}) {
+  const admin = SupabaseService.getAdminClient();
+  const { data, error } = await admin.rpc('get_anime_comments_page', {
+    p_anime_id: params.animeId,
+    p_episode_id: params.episodeId,
+    p_sort: params.sort,
+    p_limit: params.limit,
+    p_offset: params.offset,
+    p_parent_id: params.parentId,
+    p_viewer_id: params.viewerId,
+  });
+
+  if (error) throw error;
+
+  const rows = Array.isArray(data) ? data : [];
+  const totalCount = rows.length > 0 ? Number(rows[0].total_count || rows.length) : 0;
+  const comments = rows.map((r: any) => ({
+    id: Number(r.id),
+    animeId: r.anime_id,
+    episodeId: r.episode_id || null,
+    userId: r.user_id,
+    parentId: r.parent_id ? Number(r.parent_id) : null,
+    content: r.content,
+    isEdited: Boolean(r.is_edited),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at || r.created_at,
+    author: {
+      id: r.user_id,
+      username: r.username,
+      displayName: r.display_name || r.username,
+      avatarUrl: r.avatar_url || null,
+      role: r.user_role || 'user',
+    },
+    likeCount: Number(r.like_count || 0),
+    dislikeCount: Number(r.dislike_count || 0),
+    replyCount: Number(r.reply_count || 0),
+    userVote: Number(r.user_vote || 0) as 1 | -1 | 0,
+    userReported: Boolean(r.user_reported),
+  }));
+
+  return {
+    comments,
+    totalCount,
+    hasMore: params.offset + comments.length < totalCount,
+  };
+}
+
+async function createScopedComment(params: {
+  animeId: string;
+  episodeId: string | null;
+  content: string;
+  parentId: number | null;
+  user: any;
+}) {
+  const profile = await ensureProfileExists(params.user);
+  const admin = SupabaseService.getAdminClient();
+
+  if (params.parentId !== null) {
+    const { data: parentRow } = await admin
+      .from('comments')
+      .select('id, anime_id, episode_id')
+      .eq('id', params.parentId)
+      .maybeSingle();
+
+    if (!parentRow) {
+      return { status: 404, body: { success: false, error: 'Parent comment not found.' } };
+    }
+    if (
+      parentRow.anime_id !== params.animeId ||
+      (parentRow.episode_id || null) !== params.episodeId
+    ) {
+      return {
+        status: 400,
+        body: { success: false, error: 'Reply must belong to the same anime and episode.' },
+      };
+    }
+  }
+
+  const { data: inserted, error } = await admin
+    .from('comments')
+    .insert({
+      anime_id: params.animeId,
+      episode_id: params.episodeId,
+      user_id: params.user.id,
+      parent_id: params.parentId,
+      content: params.content,
+    })
+    .select('id, anime_id, episode_id, user_id, parent_id, content, created_at, updated_at')
+    .single();
+
+  if (error || !inserted) {
+    return { status: 400, body: { success: false, error: error?.message || 'Failed to post comment.' } };
+  }
+
+  return {
+    status: 201,
+    body: {
+      success: true,
+      comment: {
+        id: Number(inserted.id),
+        animeId: inserted.anime_id,
+        episodeId: inserted.episode_id || null,
+        userId: inserted.user_id,
+        parentId: inserted.parent_id ? Number(inserted.parent_id) : null,
+        content: inserted.content,
+        isEdited: false,
+        createdAt: inserted.created_at,
+        updatedAt: inserted.updated_at || inserted.created_at,
+        author: {
+          id: params.user.id,
+          username: profile?.username || 'user',
+          displayName: profile?.display_name || profile?.username || 'User',
+          avatarUrl: profile?.avatar_url || null,
+          role: profile?.role || 'user',
+        },
+        likeCount: 0,
+        dislikeCount: 0,
+        replyCount: 0,
+        userVote: 0,
+        userReported: false,
+      },
+    },
+  };
+}
+
+// Anime-Level Comments (episode_id IS NULL)
 communityRouter.get('/anime/:animeId/comments', optionalAuth, async (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'private, no-store');
-  const animeId = sanitizeString(req.params.animeId, 100);
+  const animeId = sanitizeString(req.params.animeId, 40);
   if (!VALID_ANIME_ID.test(animeId)) {
     return res.status(400).json({ error: 'Invalid anime identifier.' });
   }
@@ -438,55 +635,24 @@ communityRouter.get('/anime/:animeId/comments', optionalAuth, async (req: Reques
   const viewerId = (req as any).supabaseUser?.id || null;
 
   try {
-    const admin = SupabaseService.getAdminClient();
-    const { data, error } = await admin.rpc('get_anime_comments_page', {
-      p_anime_id: animeId,
-      p_sort: sort,
-      p_limit: limit,
-      p_offset: offset,
-      p_parent_id: parentId,
-      p_viewer_id: viewerId,
+    const page = await fetchCommentsPage({
+      animeId,
+      episodeId: null,
+      sort,
+      limit,
+      offset,
+      parentId,
+      viewerId,
     });
-
-    if (error) throw error;
-
-    const rows = Array.isArray(data) ? data : [];
-    const totalCount = rows.length > 0 ? Number(rows[0].total_count || rows.length) : 0;
-    const comments = rows.map((r: any) => ({
-      id: Number(r.id),
-      animeId: r.anime_id,
-      userId: r.user_id,
-      parentId: r.parent_id ? Number(r.parent_id) : null,
-      content: r.content,
-      isEdited: Boolean(r.is_edited),
-      createdAt: r.created_at,
-      author: {
-        id: r.user_id,
-        username: r.username,
-        displayName: r.display_name,
-        avatarUrl: r.avatar_url,
-        role: r.user_role || 'user',
-      },
-      likeCount: Number(r.like_count || 0),
-      dislikeCount: Number(r.dislike_count || 0),
-      replyCount: Number(r.reply_count || 0),
-      userVote: Number(r.user_vote || 0) as 1 | -1 | 0,
-      userReported: Boolean(r.user_reported),
-    }));
-
-    return res.json({
-      comments,
-      totalCount,
-      hasMore: offset + comments.length < totalCount,
-    });
+    return res.json(page);
   } catch (err: any) {
-    console.warn('[Community] Comments load error:', err?.message);
+    console.warn('[Community] Anime comments load error:', err?.message);
     return res.json({ comments: [], totalCount: 0, hasMore: false, unavailable: true });
   }
 });
 
 communityRouter.post('/anime/:animeId/comments', requireAuth, commentWriteLimiter, async (req: Request, res: Response) => {
-  const animeId = sanitizeString(req.params.animeId, 100);
+  const animeId = sanitizeString(req.params.animeId, 40);
   if (!VALID_ANIME_ID.test(animeId)) {
     return res.status(400).json({ success: false, error: 'Invalid anime identifier.' });
   }
@@ -495,11 +661,8 @@ communityRouter.post('/anime/:animeId/comments', requireAuth, commentWriteLimite
   }
 
   const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
-  if (!content || content.length < 1 || content.length > 1000) {
-    return res.status(400).json({
-      success: false,
-      error: 'Comment must be between 1 and 1,000 characters.',
-    });
+  if (!content || content.length > 1000) {
+    return res.status(400).json({ success: false, error: 'Comment must be between 1 and 1,000 characters.' });
   }
 
   const parentIdRaw = req.body?.parentId;
@@ -508,72 +671,99 @@ communityRouter.post('/anime/:animeId/comments', requireAuth, commentWriteLimite
     return res.status(400).json({ success: false, error: 'Invalid parent comment ID.' });
   }
 
-  const user = (req as any).supabaseUser;
-  const admin = SupabaseService.getAdminClient();
-
   try {
-    const profile = await ensureProfileExists(user);
-
-    if (parentId !== null) {
-      const { data: parentRow } = await admin
-        .from('comments')
-        .select('id, anime_id')
-        .eq('id', parentId)
-        .maybeSingle();
-
-      if (!parentRow) {
-        return res.status(404).json({ success: false, error: 'Parent comment not found.' });
-      }
-      if (parentRow.anime_id !== animeId) {
-        return res.status(400).json({ success: false, error: 'Reply must belong to the same anime.' });
-      }
-    }
-
-    const { data: inserted, error } = await admin
-      .from('comments')
-      .insert({
-        anime_id: animeId,
-        user_id: user.id,
-        parent_id: parentId,
-        content,
-      })
-      .select('id, anime_id, user_id, parent_id, content, is_edited, created_at')
-      .single();
-
-    if (error || !inserted) {
-      return res.status(400).json({ success: false, error: error?.message || 'Failed to post comment.' });
-    }
-
-    return res.status(201).json({
-      success: true,
-      comment: {
-        id: Number(inserted.id),
-        animeId: inserted.anime_id,
-        userId: inserted.user_id,
-        parentId: inserted.parent_id ? Number(inserted.parent_id) : null,
-        content: inserted.content,
-        isEdited: Boolean(inserted.is_edited),
-        createdAt: inserted.created_at,
-        author: {
-          id: user.id,
-          username: profile?.username || 'user',
-          displayName: profile?.display_name || 'User',
-          avatarUrl: profile?.avatar_url || null,
-          role: profile?.role || 'user',
-        },
-        likeCount: 0,
-        dislikeCount: 0,
-        replyCount: 0,
-        userVote: 0,
-        userReported: false,
-      },
+    const result = await createScopedComment({
+      animeId,
+      episodeId: null,
+      content,
+      parentId,
+      user: (req as any).supabaseUser,
     });
+    return res.status(result.status).json(result.body);
   } catch (err: any) {
-    console.warn('[Community] Post comment error:', err?.message);
+    console.warn('[Community] Post anime comment error:', err?.message);
     return res.status(500).json({ success: false, error: 'Failed to create comment.' });
   }
 });
 
+// Episode-Level Comments (episode_id = :episodeId)
+communityRouter.get('/episodes/:episodeId/comments', optionalAuth, async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const episodeId = sanitizeString(req.params.episodeId, 80);
+  if (!VALID_EPISODE_ID.test(episodeId)) {
+    return res.status(400).json({ error: 'Invalid episode identifier.' });
+  }
+  if (!SupabaseService.isConfigured()) {
+    return res.json({ comments: [], totalCount: 0, hasMore: false, unavailable: true });
+  }
+
+  const animeIdFromQuery = sanitizeString(String(req.query.animeId || episodeId.split(':ep:')[0] || ''), 40);
+  const animeId = VALID_ANIME_ID.test(animeIdFromQuery) ? animeIdFromQuery : episodeId.split(':ep:')[0].slice(0, 40);
+
+  const sort = req.query.sort === 'most_liked' ? 'most_liked' : 'newest';
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit || '20'), 10) || 20, 1), 50);
+  const offset = Math.max(parseInt(String(req.query.offset || '0'), 10) || 0, 0);
+  const parentIdRaw = req.query.parentId ? parseInt(String(req.query.parentId), 10) : null;
+  const parentId = parentIdRaw && !isNaN(parentIdRaw) ? parentIdRaw : null;
+  const viewerId = (req as any).supabaseUser?.id || null;
+
+  try {
+    const page = await fetchCommentsPage({
+      animeId,
+      episodeId,
+      sort,
+      limit,
+      offset,
+      parentId,
+      viewerId,
+    });
+    return res.json(page);
+  } catch (err: any) {
+    console.warn('[Community] Episode comments load error:', err?.message);
+    return res.json({ comments: [], totalCount: 0, hasMore: false, unavailable: true });
+  }
+});
+
+communityRouter.post('/episodes/:episodeId/comments', requireAuth, commentWriteLimiter, async (req: Request, res: Response) => {
+  const episodeId = sanitizeString(req.params.episodeId, 80);
+  if (!VALID_EPISODE_ID.test(episodeId)) {
+    return res.status(400).json({ success: false, error: 'Invalid episode identifier.' });
+  }
+  const animeIdRaw = sanitizeString(String(req.body?.animeId || episodeId.split(':ep:')[0] || ''), 40);
+  if (!VALID_ANIME_ID.test(animeIdRaw)) {
+    return res.status(400).json({ success: false, error: 'Invalid anime identifier.' });
+  }
+  if (!SupabaseService.isConfigured()) {
+    return res.status(503).json({ success: false, error: 'Community service unavailable.' });
+  }
+
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+  if (!content || content.length > 1000) {
+    return res.status(400).json({ success: false, error: 'Comment must be between 1 and 1,000 characters.' });
+  }
+
+  const parentIdRaw = req.body?.parentId;
+  const parentId = parentIdRaw !== undefined && parentIdRaw !== null ? Number(parentIdRaw) : null;
+  if (parentId !== null && (!Number.isInteger(parentId) || parentId <= 0)) {
+    return res.status(400).json({ success: false, error: 'Invalid parent comment ID.' });
+  }
+
+  try {
+    const result = await createScopedComment({
+      animeId: animeIdRaw,
+      episodeId,
+      content,
+      parentId,
+      user: (req as any).supabaseUser,
+    });
+    return res.status(result.status).json(result.body);
+  } catch (err: any) {
+    console.warn('[Community] Post episode comment error:', err?.message);
+    return res.status(500).json({ success: false, error: 'Failed to create episode comment.' });
+  }
+});
+
+// Edit / Delete Comments
 communityRouter.patch('/comments/:commentId', requireAuth, async (req: Request, res: Response) => {
   const commentId = Number(req.params.commentId);
   if (!Number.isInteger(commentId) || commentId <= 0) {
@@ -590,17 +780,25 @@ communityRouter.patch('/comments/:commentId', requireAuth, async (req: Request, 
   try {
     const { data, error } = await admin
       .from('comments')
-      .update({ content, is_edited: true })
+      .update({ content })
       .eq('id', commentId)
       .eq('user_id', user.id)
-      .select('id, content, is_edited')
+      .select('id, content, created_at, updated_at')
       .maybeSingle();
 
     if (error || !data) {
       return res.status(403).json({ success: false, error: 'Unable to edit comment or permission denied.' });
     }
 
-    return res.json({ success: true, comment: { id: Number(data.id), content: data.content, isEdited: true } });
+    return res.json({
+      success: true,
+      comment: {
+        id: Number(data.id),
+        content: data.content,
+        isEdited: true,
+        updatedAt: data.updated_at,
+      },
+    });
   } catch {
     return res.status(500).json({ success: false, error: 'Failed to edit comment.' });
   }
@@ -774,13 +972,14 @@ communityRouter.get('/moderation/reports', requireAuth, requireModerator, async 
         details,
         status,
         created_at,
-        reporter:profiles!comment_reports_reporter_id_fkey(id, username, display_name),
+        reporter:profiles!comment_reports_reporter_profile_fkey(id, username, display_name),
         comment:comments!comment_reports_comment_id_fkey(
           id,
           anime_id,
+          episode_id,
           content,
           created_at,
-          author:profiles!comments_user_id_fkey(id, username, display_name, avatar_url)
+          author:profiles!comments_profile_fkey(id, username, display_name, avatar_url)
         )
       `)
       .order('created_at', { ascending: false })
@@ -825,7 +1024,6 @@ communityRouter.post('/moderation/reports/:reportId/resolve', requireAuth, requi
     }
 
     if (action === 'remove_comment') {
-      // Removing the comment automatically cascades to its reports/votes
       await admin.from('comments').delete().eq('id', report.comment_id);
       return res.json({ success: true, action: 'remove_comment', reportId });
     }

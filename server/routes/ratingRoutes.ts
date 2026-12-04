@@ -1,15 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import {
-  RatingService,
-  extractTrustedClientIp,
-  normalizeIpAddress,
-} from '../services/ratingService';
+import { RatingService } from '../services/ratingService';
+import { SupabaseService } from '../services/supabaseService';
 
 export const ratingRouter = Router();
 
-// Dedicated anti-abuse sliding-window rate limiter keyed on trusted normalized IP
-const submitWindowMs = 15 * 60 * 1000; // 15 minutes
-const submitMaxRequests = 25;
+// Account-based sliding-window rate limiter keyed strictly on authenticated Supabase UUID (zero IP usage)
+const submitWindowMs = 10 * 60 * 1000;
+const submitMaxRequests = 30;
 const submitRateStore = new Map<string, { count: number; resetTime: number }>();
 
 const ratingGc = setInterval(() => {
@@ -20,14 +17,38 @@ const ratingGc = setInterval(() => {
 }, 60000);
 if (ratingGc.unref) ratingGc.unref();
 
-function ratingSubmitRateLimiter(req: Request, res: Response, next: NextFunction) {
-  const ip = normalizeIpAddress(extractTrustedClientIp(req)) || 'unknown';
+async function extractUserId(req: Request): Promise<string | null> {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return null;
+  const user = await SupabaseService.verifyUserToken(header.slice(7).trim());
+  return user?.id || null;
+}
+
+async function requireAuthenticatedUser(req: Request, res: Response, next: NextFunction) {
+  const userId = await extractUserId(req);
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      code: 'AUTH_REQUIRED',
+      message: 'Please sign in to rate this episode.',
+    });
+  }
+  (req as any).supabaseUserId = userId;
+  next();
+}
+
+function userRatingRateLimiter(req: Request, res: Response, next: NextFunction) {
+  const userId = String((req as any).supabaseUserId || '');
+  if (!userId) {
+    return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: 'Authentication required.' });
+  }
+
   const now = Date.now();
-  let rec = submitRateStore.get(ip);
+  let rec = submitRateStore.get(userId);
 
   if (!rec || now > rec.resetTime) {
     rec = { count: 1, resetTime: now + submitWindowMs };
-    submitRateStore.set(ip, rec);
+    submitRateStore.set(userId, rec);
   } else {
     rec.count += 1;
   }
@@ -43,7 +64,7 @@ function ratingSubmitRateLimiter(req: Request, res: Response, next: NextFunction
     return res.status(429).json({
       success: false,
       code: 'RATE_LIMITED',
-      message: 'Too many rating requests from your network. Please wait a moment and try again.',
+      message: 'You are submitting ratings too quickly. Please wait a moment.',
     });
   }
 
@@ -52,20 +73,22 @@ function ratingSubmitRateLimiter(req: Request, res: Response, next: NextFunction
 
 /**
  * GET /api/episode-ratings?episodeId=EPISODE_ID
- * Returns aggregated episode rating statistics (never exposes ip_hash or individual submissions)
+ * Returns aggregated episode rating statistics + user's own rating when signed in.
  */
 ratingRouter.get('/', async (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-  const result = await RatingService.getEpisodeStats(req.query.episodeId, req);
+  const userId = await extractUserId(req);
+  const result = await RatingService.getEpisodeStats(req.query.episodeId, userId);
   return res.status(result.status).json(result.body);
 });
 
 /**
  * POST /api/episode-ratings
- * Submits a permanent 1-5 rating for a specific episode enforced by One IP = One Rating = One Episode
+ * Submits or updates a 1-5 rating for a specific episode strictly under the authenticated Supabase user UUID.
  */
-ratingRouter.post('/', ratingSubmitRateLimiter, async (req: Request, res: Response) => {
+ratingRouter.post('/', requireAuthenticatedUser, userRatingRateLimiter, async (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-  const result = await RatingService.submitRating(req.body, req);
+  const userId = String((req as any).supabaseUserId || '');
+  const result = await RatingService.submitRating(req.body, userId);
   return res.status(result.status).json(result.body);
 });

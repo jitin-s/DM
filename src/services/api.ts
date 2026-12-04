@@ -407,19 +407,26 @@ export const api = {
     }
   },
 
-  // --- PERSISTENT SUPABASE EPISODE RATINGS ---
-  async getEpisodeRatingStats(episodeId: string): Promise<{
+  // --- ACCOUNT-BASED SUPABASE EPISODE RATINGS (UUID Only — Zero IP Identity) ---
+  async getEpisodeRatingStats(
+    episodeId: string,
+    accessToken?: string | null
+  ): Promise<{
     episodeId: string;
     averageRating: number | null;
     totalRatings: number;
     hasRatings: boolean;
     userHasRated: boolean;
+    userRating?: number | null;
     unavailable?: boolean;
   }> {
     try {
       const res = await fetchWithTimeout(
         `${API_BASE}/episode-ratings?episodeId=${encodeURIComponent(episodeId)}`,
-        { cache: 'no-store' },
+        {
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+          cache: 'no-store',
+        },
         8000
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -431,6 +438,7 @@ export const api = {
         totalRatings: 0,
         hasRatings: false,
         userHasRated: false,
+        userRating: null,
         unavailable: true,
       };
     }
@@ -439,7 +447,8 @@ export const api = {
   async submitEpisodeRating(
     animeId: string,
     episodeId: string,
-    rating: number
+    rating: number,
+    accessToken: string
   ): Promise<{
     success: boolean;
     code?: string;
@@ -449,12 +458,16 @@ export const api = {
     totalRatings?: number;
     hasRatings?: boolean;
     userHasRated?: boolean;
+    userRating?: number | null;
   }> {
     const res = await fetchWithTimeout(
       `${API_BASE}/episode-ratings`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({ animeId, episodeId, rating }),
       },
       10000

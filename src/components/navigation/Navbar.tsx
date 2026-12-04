@@ -77,7 +77,19 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
   const navigate = useNavigate();
   const { watchlistIds } = useWatchlist();
   const { titleLanguage, toggleTitleLanguage, getDisplayTitle } = usePreferences();
-  const { user, profile, openAuthModal, openProfileModal } = useAuth();
+  const { authState, user, profile, openAuthModal, openProfileModal } = useAuth();
+  const displayName =
+    profile?.displayName ||
+    profile?.username ||
+    (user?.user_metadata?.full_name as string) ||
+    (user?.user_metadata?.name as string) ||
+    user?.email?.split('@')[0] ||
+    'Account';
+  const avatarUrl =
+    profile?.avatarUrl ||
+    (user?.user_metadata?.avatar_url as string) ||
+    (user?.user_metadata?.picture as string) ||
+    null;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -242,7 +254,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
             </Link>
 
             {/* Desktop Inline Search Bar with Integrated Filter Pill & Suggestions */}
-            <div ref={searchBoxRef} className="relative hidden xl:block w-[152px] min-[1420px]:w-[235px] shrink-0">
+            <div ref={searchBoxRef} className="relative hidden xl:block w-[144px] min-[1420px]:w-[225px] shrink-0">
               <form
                 onSubmit={handleInlineSubmit}
                 className="h-9 flex items-center bg-[#14141D] hover:bg-[#181823] border border-white/10 focus-within:border-[#F01428]/70 rounded-lg px-2.5 transition-colors shadow-inner"
@@ -464,20 +476,25 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               )}
             </Link>
 
-            {/* Account Sign In / Profile Avatar Pill (Uniform h-9 parity) */}
-            {user && profile ? (
+            {/* Account Sign In / Profile Avatar Pill (Uniform h-9 parity — zero flash or false Sign In when LOGGED_IN) */}
+            {authState === 'INITIALIZING' ? (
+              <div
+                aria-label="Restoring session"
+                className="h-9 w-9 sm:w-24 rounded-lg bg-white/[0.06] border border-white/10 animate-pulse shrink-0"
+              />
+            ) : authState === 'LOGGED_IN' && user ? (
               <button
                 type="button"
                 onClick={openProfileModal}
                 aria-label="Account profile"
-                title={`${profile.displayName} (@${profile.username})`}
-                className="h-9 inline-flex items-center gap-2 px-2 rounded-lg bg-[#161620] hover:bg-[#20202D] border border-white/10 hover:border-[#F01428]/50 transition-colors cursor-pointer shrink-0 max-w-[140px]"
+                title={profile ? `${displayName} (@${profile.username})` : displayName}
+                className="h-9 inline-flex items-center gap-2 px-2 rounded-lg bg-[#161620] hover:bg-[#20202D] border border-white/10 hover:border-[#F01428]/50 transition-colors cursor-pointer shrink-0 max-w-[132px]"
               >
                 <div className="w-6 h-6 rounded-full overflow-hidden bg-[#252534] shrink-0 flex items-center justify-center">
-                  {profile.avatarUrl ? (
+                  {avatarUrl ? (
                     <img
-                      src={profile.avatarUrl}
-                      alt={profile.displayName}
+                      src={avatarUrl}
+                      alt={displayName}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -485,7 +502,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                   )}
                 </div>
                 <span className="hidden sm:inline text-xs font-bold text-white truncate">
-                  {profile.displayName}
+                  {displayName}
                 </span>
               </button>
             ) : (
@@ -540,7 +557,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
 
             <div className="p-4 space-y-5 flex-1">
               {/* Mobile Drawer Account Card / Sign In CTA */}
-              {user && profile ? (
+              {authState === 'LOGGED_IN' && user ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -550,15 +567,17 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                   className="w-full flex items-center gap-3 p-3 rounded-xl bg-[#161622] hover:bg-[#1E1E2D] border border-white/10 text-left cursor-pointer transition-colors"
                 >
                   <div className="w-9 h-9 rounded-full overflow-hidden bg-[#242434] shrink-0 flex items-center justify-center">
-                    {profile.avatarUrl ? (
-                      <img src={profile.avatarUrl} alt={profile.displayName} className="w-full h-full object-cover" />
+                    {avatarUrl ? (
+                      <img src={avatarUrl} alt={displayName} className="w-full h-full object-cover" />
                     ) : (
                       <User className="w-4 h-4 text-[#C4C4D4]" />
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-white truncate">{profile.displayName}</p>
-                    <p className="text-[11px] text-[#9E9EB2] truncate">@{profile.username} • Edit Profile</p>
+                    <p className="text-xs font-bold text-white truncate">{displayName}</p>
+                    <p className="text-[11px] text-[#9E9EB2] truncate">
+                      {profile ? `@${profile.username} • Edit Profile` : 'Signed in • Edit Profile'}
+                    </p>
                   </div>
                 </button>
               ) : (

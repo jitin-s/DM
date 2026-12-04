@@ -11,6 +11,7 @@ export const AuthModal: React.FC = () => {
     isConfigured,
     closeAuthModal,
     setAuthModalMode,
+    syncSessionFromClient,
   } = useAuth();
 
   const [email, setEmail] = useState('');
@@ -86,13 +87,19 @@ export const AuthModal: React.FC = () => {
         return;
       }
 
-      const { error } = await client.auth.signInWithPassword({
+      const { data, error } = await client.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
 
       if (error) {
         setErrorMsg(error.message || 'Invalid email or password.');
+        return;
+      }
+
+      if (data?.session) {
+        await syncSessionFromClient();
+        closeAuthModal();
       }
     } catch {
       setErrorMsg('Unable to sign in right now. Please try again.');
@@ -107,11 +114,11 @@ export const AuthModal: React.FC = () => {
     setSuccessMsg(null);
 
     const cleanUser = username.trim();
-    const cleanDisplay = (displayName.trim() || cleanUser).trim();
+    const cleanDisplay = (displayName.trim() || cleanUser).trim().slice(0, 40);
     const cleanEmail = email.trim();
 
-    if (!/^[a-zA-Z0-9_]{3,30}$/.test(cleanUser)) {
-      setErrorMsg('Username must be 3–30 characters using only letters, numbers, and underscores.');
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(cleanUser)) {
+      setErrorMsg('Username must be 3–20 characters using only letters, numbers, and underscores.');
       return;
     }
     if (!cleanEmail) {
