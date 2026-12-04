@@ -14,10 +14,10 @@ const POPUP_STORAGE_KEY = 'dm_sponsored_popup_closed_at';
  */
 export const AdsterraPopupModal: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
-  const { isPremium } = useAuth();
+  const { isAdFree } = useAuth();
 
   useEffect(() => {
-    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium) {
+    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isAdFree) {
       setIsOpen(false);
       return;
     }
@@ -36,7 +36,7 @@ export const AdsterraPopupModal: React.FC = () => {
     }, 2500);
 
     return () => clearTimeout(timer);
-  }, [isPremium]);
+  }, [isAdFree]);
 
   const handleClose = () => {
     setIsOpen(false);
@@ -56,7 +56,7 @@ export const AdsterraPopupModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen]);
 
-  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium || !isOpen) return null;
+  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isAdFree || !isOpen) return null;
 
   const { key, script, width, height } = AD_CONFIG.adsterra.banner300x250;
 

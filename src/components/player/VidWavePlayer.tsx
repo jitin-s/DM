@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Play, Loader2, AlertCircle, RefreshCw, Volume2, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Play, Loader2, AlertCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { DemonEpisodeLoadingOverlay } from './DemonEpisodeLoadingOverlay';
+import { useAuth } from '../../context/AuthContext';
 
 export type StreamingState =
   | 'IDLE'
@@ -58,6 +59,9 @@ export const VidWavePlayer: React.FC<VidWavePlayerProps> = ({
   onSwitchServer,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const { isPremium, isAdmin } = useAuth();
+  const isVipAdShieldEligible = isPremium || isAdmin;
+  const [popupShieldEnabled, setPopupShieldEnabled] = useState(true);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [skipNotification, setSkipNotification] = useState<string | null>(null);
   const [statusNotification, setStatusNotification] = useState<string | null>(null);
@@ -209,13 +213,19 @@ export const VidWavePlayer: React.FC<VidWavePlayerProps> = ({
     <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/10 shadow-2xl shadow-black group">
       {isPlaying && embedUrl ? (
         <>
-          {/* Active Stream Iframe (Zero Third-Party Branding on Wrapper) */}
+          {/* Active Stream Iframe (Zero Third-Party Branding; VIP Popup Ad Shield when enabled) */}
           <iframe
             ref={iframeRef}
+            key={`${embedUrl}-${isVipAdShieldEligible && popupShieldEnabled ? 'shield' : 'std'}`}
             src={embedUrl}
             title={title}
             className="w-full h-full border-0 transition-opacity duration-300"
             style={{ opacity: iframeLoaded ? 1 : 0.6 }}
+            sandbox={
+              isVipAdShieldEligible && popupShieldEnabled
+                ? 'allow-scripts allow-same-origin allow-forms allow-presentation'
+                : undefined
+            }
             allow="fullscreen; accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
@@ -225,6 +235,22 @@ export const VidWavePlayer: React.FC<VidWavePlayerProps> = ({
               setTimeout(() => setStatusNotification(null), 3000);
             }}
           />
+
+          {isVipAdShieldEligible && (
+            <button
+              type="button"
+              onClick={() => setPopupShieldEnabled(prev => !prev)}
+              title={
+                popupShieldEnabled
+                  ? 'VIP Embed Ad-Shield is blocking popup tabs & redirects. Click for compatibility mode if a mirror fails.'
+                  : 'VIP Compatibility Mode active. Click to re-enable popup ad shield.'
+              }
+              className="absolute top-3 left-3 z-30 px-2.5 py-1 rounded-lg bg-black/75 hover:bg-black/90 backdrop-blur-md border border-amber-400/40 text-[10px] font-bold text-amber-200 inline-flex items-center gap-1.5 opacity-80 hover:opacity-100 transition-opacity cursor-pointer"
+            >
+              <ShieldCheck className={`w-3.5 h-3.5 ${popupShieldEnabled ? 'text-emerald-400' : 'text-amber-400'}`} />
+              <span>{popupShieldEnabled ? 'Ad-Free Shield ON' : 'Shield Paused'}</span>
+            </button>
+          )}
 
           {/* Demon Episode Loading & Initialization Overlay */}
           <DemonEpisodeLoadingOverlay

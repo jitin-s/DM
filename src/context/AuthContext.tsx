@@ -43,6 +43,7 @@ interface AuthContextValue {
   profile: UserProfile | null;
   isPremium: boolean;
   isAdmin: boolean;
+  isAdFree: boolean;
   isLoading: boolean;
   isConfigured: boolean;
   isAuthModalOpen: boolean;
@@ -625,6 +626,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isLoading = authState === 'INITIALIZING';
   const isPremium = authState === 'LOGGED_IN' && Boolean(profile?.isPremium);
   const isAdmin = authState === 'LOGGED_IN' && profile?.role === 'admin';
+  const isStaff = authState === 'LOGGED_IN' && (profile?.role === 'admin' || profile?.role === 'moderator');
+  // Block ads while session is restoring AND permanently for verified VIP/Admin accounts
+  const isAdFree = isLoading || isPremium || isStaff;
 
   return (
     <AuthContext.Provider
@@ -635,6 +639,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         profile,
         isPremium,
         isAdmin,
+        isAdFree,
         isLoading,
         isConfigured,
         isAuthModalOpen,

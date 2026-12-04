@@ -6,8 +6,11 @@ const NAVBAR_CLEARANCE_PX = 84;
 
 function purgeInjectedSocialBarNodes(scriptSrc: string) {
   if (typeof document === 'undefined') return;
-  const existingScript = document.querySelector(`script[src="${scriptSrc}"]`);
-  if (existingScript) existingScript.remove();
+  document
+    .querySelectorAll(
+      `script[src="${scriptSrc}"], script[src*="bauval"], script[src*="araplhn"], iframe[src*="bauval"], iframe[src*="araplhn"]`
+    )
+    .forEach(el => el.remove());
 
   // Remove any fixed/floating ad containers injected directly into document.body outside #root
   for (const child of Array.from(document.body.children)) {
@@ -17,7 +20,12 @@ function purgeInjectedSocialBarNodes(scriptSrc: string) {
     if (child.getAttribute('data-dm-keep') === 'true') continue;
     try {
       const style = window.getComputedStyle(child);
-      if (style.position === 'fixed' || child.innerHTML.includes('bauval') || child.shadowRoot) {
+      if (
+        style.position === 'fixed' ||
+        child.innerHTML.includes('bauval') ||
+        child.innerHTML.includes('araplhn') ||
+        child.shadowRoot
+      ) {
         child.remove();
       }
     } catch {
@@ -81,11 +89,11 @@ function adjustAdsterraSocialBarNodes() {
  * overlaps or blocks navigation clicks.
  */
 export const AdsterraSocialBar: React.FC = () => {
-  const { isPremium } = useAuth();
+  const { isAdFree } = useAuth();
 
   useEffect(() => {
     const scriptSrc = AD_CONFIG.adsterra.socialBarScript;
-    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium) {
+    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isAdFree) {
       purgeInjectedSocialBarNodes(scriptSrc);
       return;
     }
@@ -120,7 +128,7 @@ export const AdsterraSocialBar: React.FC = () => {
       window.clearInterval(interval);
       window.removeEventListener('resize', adjustAdsterraSocialBarNodes);
     };
-  }, [isPremium]);
+  }, [isAdFree]);
 
   return null;
 };

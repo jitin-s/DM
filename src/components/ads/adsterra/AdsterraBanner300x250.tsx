@@ -21,9 +21,9 @@ export const AdsterraBanner300x250: React.FC<AdsterraBanner300x250Props> = ({
   dismissible = true,
 }) => {
   const [dismissed, setDismissed] = useState(false);
-  const { isPremium } = useAuth();
+  const { isAdFree } = useAuth();
 
-  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed || isPremium) return null;
+  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed || isAdFree) return null;
 
   const { key, script, width, height } = AD_CONFIG.adsterra.banner300x250;
 

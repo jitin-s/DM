@@ -18,10 +18,10 @@ export const AdsterraSmartlinkButton: React.FC<AdsterraSmartlinkButtonProps> = (
   dismissible = true,
 }) => {
   const [dismissed, setDismissed] = useState(false);
-  const { isPremium, isAdmin, openProfileModal } = useAuth();
+  const { isPremium, isAdmin, isAdFree, openProfileModal } = useAuth();
 
-  if (isPremium) {
-    if (variant === 'nav') {
+  if (isAdFree) {
+    if ((isPremium || isAdmin) && variant === 'nav') {
       const badgeClass = `h-9 items-center justify-center gap-1.5 px-3 text-xs font-extrabold leading-none whitespace-nowrap rounded-lg border border-amber-400/50 bg-gradient-to-r from-amber-500/20 via-[#F01428]/20 to-amber-500/20 text-amber-200 hover:text-white hover:border-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.28)] transition-all duration-150 shrink-0 ${
         className.includes('flex') || className.includes('hidden') ? className : `inline-flex ${className}`
       }`;

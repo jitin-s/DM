@@ -13,10 +13,10 @@ const FLOATING_DISMISSED_KEY = 'dm_sponsored_floating_dismissed';
  */
 export const AdsterraFloatingPopup: React.FC = () => {
   const [visible, setVisible] = useState(false);
-  const { isPremium } = useAuth();
+  const { isAdFree } = useAuth();
 
   useEffect(() => {
-    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium) {
+    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isAdFree) {
       setVisible(false);
       return;
     }
@@ -34,7 +34,7 @@ export const AdsterraFloatingPopup: React.FC = () => {
     }, 5500);
 
     return () => clearTimeout(timer);
-  }, [isPremium]);
+  }, [isAdFree]);
 
   const handleCut = () => {
     setVisible(false);
@@ -45,7 +45,7 @@ export const AdsterraFloatingPopup: React.FC = () => {
     }
   };
 
-  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium || !visible) return null;
+  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isAdFree || !visible) return null;
 
   return (
     <div

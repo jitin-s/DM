@@ -21,14 +21,17 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [dismissed, setDismissed] = useState(false);
-  const { isPremium } = useAuth();
+  const { isAdFree } = useAuth();
 
   useEffect(() => {
     const { script: scriptSrc, containerId } = AD_CONFIG.adsterra.nativeBanner;
     const oldScript = document.getElementById(`dm-native-script-${containerId}`);
 
-    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed || isPremium) {
+    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed || isAdFree) {
       if (oldScript) oldScript.remove();
+      document.querySelectorAll('script[src*="bauval"]').forEach(el => {
+        if (el.getAttribute('src')?.includes(containerId.replace('container-', ''))) el.remove();
+      });
       return;
     }
 
@@ -61,9 +64,9 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
         scriptToRemove.remove();
       }
     };
-  }, [dismissed, isPremium]);
+  }, [dismissed, isAdFree]);
 
-  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed || isPremium) return null;
+  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed || isAdFree) return null;
 
   const { containerId } = AD_CONFIG.adsterra.nativeBanner;
 
