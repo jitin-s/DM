@@ -828,6 +828,215 @@ var AnimeAggregationService = class {
   }
 };
 
+// server/services/hindiCatalogService.ts
+var OFFICIAL_HINDI_DUBBED_IDS = [
+  151807,
+  // Solo Leveling
+  176496,
+  // Solo Leveling Season 2 -Arise from the Shadow-
+  113415,
+  // JUJUTSU KAISEN
+  145064,
+  // JUJUTSU KAISEN Season 2
+  131573,
+  // JUJUTSU KAISEN 0
+  101922,
+  // Demon Slayer: Kimetsu no Yaiba
+  112151,
+  // Demon Slayer: Mugen Train Movie
+  129874,
+  // Demon Slayer: Mugen Train Arc
+  142329,
+  // Demon Slayer: Entertainment District Arc
+  145139,
+  // Demon Slayer: Swordsmith Village Arc
+  166240,
+  // Demon Slayer: Hashira Training Arc
+  127230,
+  // Chainsaw Man
+  153288,
+  // Kaiju No. 8
+  171018,
+  // DAN DA DAN
+  185660,
+  // DAN DA DAN Season 2
+  154587,
+  // Frieren: Beyond Journey's End
+  140960,
+  // SPY x FAMILY
+  142838,
+  // SPY x FAMILY Cour 2
+  158927,
+  // SPY x FAMILY Season 2
+  20,
+  // Naruto
+  1735,
+  // Naruto: Shippuden
+  21,
+  // ONE PIECE
+  16498,
+  // Attack on Titan
+  20958,
+  // Attack on Titan Season 2
+  99147,
+  // Attack on Titan Season 3
+  104578,
+  // Attack on Titan Season 3 Part 2
+  110277,
+  // Attack on Titan Final Season
+  131681,
+  // Attack on Titan Final Season Part 2
+  21459,
+  // My Hero Academia
+  21856,
+  // My Hero Academia Season 2
+  100166,
+  // My Hero Academia Season 3
+  117193,
+  // My Hero Academia Season 5
+  139630,
+  // My Hero Academia Season 6
+  163139,
+  // My Hero Academia Season 7
+  97940,
+  // Black Clover
+  137822,
+  // BLUE LOCK
+  163146,
+  // BLUE LOCK Season 2
+  20605,
+  // Tokyo Ghoul
+  20850,
+  // Tokyo Ghoul √A
+  100240,
+  // Tokyo Ghoul:re
+  102351,
+  // Tokyo Ghoul:re 2
+  1535,
+  // Death Note
+  21087,
+  // One-Punch Man
+  97668,
+  // One-Punch Man Season 2
+  21355,
+  // Re:ZERO -Starting Life in Another World-
+  108632,
+  // Re:ZERO Season 2
+  119661,
+  // Re:ZERO Season 2 Part 2
+  163134,
+  // Re:ZERO Season 3
+  101280,
+  // That Time I Got Reincarnated as a Slime
+  108511,
+  // That Time I Got Reincarnated as a Slime Season 2
+  116742,
+  // That Time I Got Reincarnated as a Slime Season 2 Part 2
+  156822,
+  // That Time I Got Reincarnated as a Slime Season 3
+  108465,
+  // Mushoku Tensei: Jobless Reincarnation
+  127720,
+  // Mushoku Tensei Cour 2
+  146065,
+  // Mushoku Tensei Season 2
+  166873,
+  // Mushoku Tensei Season 2 Part 2
+  161645,
+  // The Apothecary Diaries
+  176301,
+  // The Apothecary Diaries Season 2
+  113717,
+  // Ranking of Kings
+  132405,
+  // My Dress-Up Darling
+  154768,
+  // My Dress-Up Darling Season 2
+  21202,
+  // KONOSUBA Season 1
+  21699,
+  // KONOSUBA Season 2
+  136804,
+  // KONOSUBA Season 3
+  151801,
+  // MASHLE: MAGIC AND MUSCLES
+  128893,
+  // Hell's Paradise
+  151970,
+  // Shangri-La Frontier
+  163270,
+  // WIND BREAKER
+  115230,
+  // Tower of God
+  120120,
+  // Tokyo Revengers
+  98659,
+  // Classroom of the Elite
+  145545,
+  // Classroom of the Elite Season 2
+  146066,
+  // Classroom of the Elite Season 3
+  99263,
+  // The Rising of the Shield Hero
+  111321,
+  // The Rising of the Shield Hero Season 2
+  130298,
+  // The Eminence in Shadow
+  161964,
+  // The Eminence in Shadow Season 2
+  105310,
+  // Fire Force
+  114236,
+  // Fire Force Season 2
+  106625,
+  // HAIKYU!! TO THE TOP
+  113538,
+  // HAIKYU!! TO THE TOP Part 2
+  111790,
+  // HAIKYU!! LAND VS. AIR
+  153658,
+  // HAIKYU!! The Dumpster Battle
+  153518,
+  // Delicious in Dungeon
+  177709,
+  // SAKAMOTO DAYS
+  170942,
+  // Blue Box
+  120377,
+  // Cyberpunk: Edgerunners
+  97888,
+  // BAKI
+  124195,
+  // Baki Hanma
+  100668,
+  // Arifureta: From Commonplace to World's Strongest
+  99423,
+  // DARLING in the FRANXX
+  131518,
+  // Dr. STONE New World
+  142770,
+  // Suzume
+  21519,
+  // Your Name.
+  199,
+  // Spirited Away
+  164,
+  // Princess Mononoke
+  813,
+  // Dragon Ball Z
+  223,
+  // Dragon Ball
+  21175
+  // Dragon Ball Super
+];
+var OFFICIAL_HINDI_DUBBED_SET = new Set(OFFICIAL_HINDI_DUBBED_IDS);
+function isOfficialHindiAnime(anilistId, status) {
+  if (status === "NOT_YET_RELEASED") return false;
+  const num = Number(anilistId);
+  if (!Number.isInteger(num) || num <= 0) return false;
+  return OFFICIAL_HINDI_DUBBED_SET.has(num);
+}
+
 // server/services/anilistService.ts
 var ANILIST_API_URL = process.env.ANILIST_API_URL || "https://graphql.anilist.co";
 var MEDIA_FIELDS = `
@@ -1180,9 +1389,25 @@ var AniListService = class {
     return { items, total, hasNextPage };
   }
   /**
-   * Fetch Dubbed Anime (Hindi / English spotlight collections)
+   * Fetch Dubbed Anime (Official Hindi verified collection / English spotlight)
    */
   static async getDubbedCollection(language, page = 1, perPage = 18) {
+    if (language === "hindi") {
+      const gql2 = `
+        query ($ids: [Int], $page: Int, $perPage: Int) {
+          Page(page: $page, perPage: $perPage) {
+            media(id_in: $ids, type: ANIME, sort: [POPULARITY_DESC], isAdult: false) {
+              ${MEDIA_FIELDS}
+            }
+          }
+        }
+      `;
+      const data2 = await this.query(gql2, { ids: OFFICIAL_HINDI_DUBBED_IDS, page, perPage });
+      const items2 = data2?.Page?.media || [];
+      this.cacheAnimeList(items2, { isHindiDubbed: true }).catch(() => {
+      });
+      return items2;
+    }
     const gql = `
       query ($page: Int, $perPage: Int) {
         Page(page: $page, perPage: $perPage) {
@@ -1194,8 +1419,7 @@ var AniListService = class {
     `;
     const data = await this.query(gql, { page, perPage });
     const items = data?.Page?.media || [];
-    const flags = language === "hindi" ? { isHindiDubbed: true } : { isEnglishDubbed: true };
-    this.cacheAnimeList(items, flags).catch(() => {
+    this.cacheAnimeList(items, { isEnglishDubbed: true }).catch(() => {
     });
     return items;
   }
@@ -3071,6 +3295,7 @@ function formatAnimeItem(item) {
     nextAiring: item.nextAiringEpisode || void 0,
     subAvailable: item.status !== "NOT_YET_RELEASED",
     dubAvailable: item.status !== "NOT_YET_RELEASED" && Boolean(item.isEnglishDubbed || item.popularity && item.popularity > 25e3),
+    isHindiDubbed: isOfficialHindiAnime(resolvedAnilistId, item.status),
     isTrending: Boolean(item.isTrending),
     isPopular: Boolean(item.isPopular),
     isTopRated: Boolean(item.isTopRated),
@@ -3423,6 +3648,15 @@ animeRouter.get("/search", searchRateLimiter, cacheResponse(120), async (req, re
     const page = sanitizeNumber(req.query.page, 1, 100, 1);
     const perPage = sanitizeNumber(req.query.perPage, 1, 50, 24);
     const effectiveQuery = q || (az && /^[A-Z]$/i.test(az) ? az : void 0);
+    const langUpper = language ? language.toUpperCase() : "";
+    if (langUpper === "HINDI" && !effectiveQuery && !genre && (!genres || genres.length === 0) && !format && !year) {
+      const hindiItems = await AniListService.getDubbedCollection("hindi", page, perPage);
+      return res.json({
+        items: hindiItems.map(formatAnimeItem),
+        total: hindiItems.length,
+        hasNextPage: hindiItems.length >= perPage
+      });
+    }
     const result = await AniListService.search({
       query: effectiveQuery,
       genre,
@@ -3455,12 +3689,12 @@ animeRouter.get("/search", searchRateLimiter, cacheResponse(120), async (req, re
       }
     }
     if (language && language !== "ALL") {
-      const langUpper = language.toUpperCase();
-      if (langUpper === "DUB") {
+      const langUpper2 = language.toUpperCase();
+      if (langUpper2 === "DUB") {
         formatted = formatted.filter((item) => item.dubAvailable);
-      } else if (langUpper === "HINDI") {
-        formatted = formatted.filter((item) => item.isHindiDubbed || item.dubAvailable);
-      } else if (langUpper === "SUB") {
+      } else if (langUpper2 === "HINDI") {
+        formatted = formatted.filter((item) => item.isHindiDubbed);
+      } else if (langUpper2 === "SUB") {
         formatted = formatted.filter((item) => item.subAvailable);
       }
     }
@@ -4061,13 +4295,13 @@ var AnimeEmbedAdapter = class {
     return params.episode >= 1 && params.anilistId > 0;
   }
   async getSources(params) {
-    const { anilistId, episode, audio, autoplay = true, autoNext = true, time = 0 } = params;
+    const { anilistId, episode, audio, autoplay = true, autoNext = true, autoSkipIntro = true, time = 0 } = params;
     if (audio === "hindi") return [];
     const track = audio === "dub" ? "dub" : "sub";
     const query = new URLSearchParams({ track });
     if (autoplay) query.set("autoPlay", "1");
     if (autoNext) query.set("autoNext", "1");
-    query.set("autoSkip", "1");
+    if (autoSkipIntro) query.set("autoSkip", "1");
     if (time > 0) query.set("time", Math.floor(time).toString());
     const embedUrl = `https://animeembed.com/embed/ani/${anilistId}/${episode}?${query.toString()}`;
     return [
@@ -4177,55 +4411,39 @@ var VidWaveHindiAdapter = class {
   id = "vidwave-hindi";
   name = "VidWave Hindi Anime";
   async getSupportedLanguages(anilistId, animeRecord) {
-    let isHindi = animeRecord?.isHindiDubbed;
-    if (isHindi === void 0) {
-      try {
-        const dbAnime = await prisma.anime.findUnique({
-          where: { anilistId },
-          select: { isHindiDubbed: true }
-        });
-        isHindi = Boolean(dbAnime?.isHindiDubbed);
-      } catch {
-        isHindi = false;
-      }
-    }
-    return isHindi ? ["hindi"] : [];
+    return isOfficialHindiAnime(anilistId, animeRecord?.status) ? ["hindi"] : [];
   }
   async checkAvailability(params) {
     if (params.audio !== "hindi") return false;
-    try {
-      const dbAnime = await prisma.anime.findUnique({
-        where: { anilistId: params.anilistId },
-        select: { isHindiDubbed: true }
-      });
-      return Boolean(dbAnime?.isHindiDubbed);
-    } catch {
-      return false;
-    }
+    return isOfficialHindiAnime(params.anilistId);
   }
   async getSources(params) {
-    const { anilistId, episode, audio, autoplay = true, time = 0 } = params;
+    const { anilistId, episode, audio, autoplay = true, autoSkipIntro = true, time = 0 } = params;
     if (audio !== "hindi") return [];
-    const query = new URLSearchParams({
-      server: "main",
-      autoplay: autoplay ? "1" : "0",
-      autoSkipIntro: "1",
-      skipSec: "85"
-    });
-    if (time > 0) query.set("time", Math.floor(time).toString());
+    if (!isOfficialHindiAnime(anilistId)) return [];
+    const buildEmbed = (srv) => {
+      const query = new URLSearchParams({
+        server: srv,
+        time: String(time > 0 ? Math.floor(time) : 0),
+        autoplay: autoplay ? "1" : "0",
+        autoSkipIntro: autoSkipIntro ? "1" : "0",
+        skipSec: "85"
+      });
+      return `${VIDWAVE_EMBED_HOST}/anime/hindi/${anilistId}/${episode}?${query.toString()}`;
+    };
     return [
       {
         id: "hindi-main",
         name: "VidWave Hindi (Main Server)",
         whiteLabelName: "Stream 1 (Hindi Direct)",
         providerId: "vidwave-hindi",
-        embedUrl: `${VIDWAVE_EMBED_HOST}/anime/hindi/${anilistId}/${episode}?${query.toString()}`,
+        embedUrl: buildEmbed("main"),
         audio: "hindi",
         isDefault: true,
         priority: 10 - getProviderPenalty("hindi-main"),
         quality: "auto",
         iframeOptions: {
-          allow: "fullscreen; accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
+          allow: "autoplay; encrypted-media; fullscreen; picture-in-picture",
           referrerPolicy: "strict-origin-when-cross-origin"
         },
         eventSpec: {
@@ -4240,15 +4458,15 @@ var VidWaveHindiAdapter = class {
       },
       {
         id: "hindi-backup",
-        name: "VidWave Hindi (Fast Mirror)",
+        name: "VidWave Hindi (Backup Server)",
         whiteLabelName: "Stream 2 (Hindi Mirror)",
         providerId: "vidwave-hindi",
-        embedUrl: `${VIDWAVE_EMBED_HOST}/anime/hindi/${anilistId}/${episode}?server=main&autoplay=1&autoSkipIntro=1&skipSec=85`,
+        embedUrl: buildEmbed("backup"),
         audio: "hindi",
         priority: 8 - getProviderPenalty("hindi-backup"),
         quality: "auto",
         iframeOptions: {
-          allow: "fullscreen; accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
+          allow: "autoplay; encrypted-media; fullscreen; picture-in-picture",
           referrerPolicy: "strict-origin-when-cross-origin"
         },
         eventSpec: {
@@ -4339,7 +4557,7 @@ var StreamingEngine = class {
     if (animeRecord?.format !== "MUSIC") {
       confirmedAudios.add("dub");
     }
-    if (animeRecord?.isHindiDubbed === true) {
+    if (isOfficialHindiAnime(resolvedAnilistId, animeRecord?.status)) {
       confirmedAudios.add("hindi");
     }
     const availableAudios = Array.from(confirmedAudios);
@@ -4361,7 +4579,7 @@ var StreamingEngine = class {
    * Resolve all working stream sources for anime, episode, and audio
    */
   static async resolveStream(params) {
-    const { animeId, episodeNumber, audio, server, time, autoplay, autoNext } = params;
+    const { animeId, episodeNumber, audio, server, time, autoplay, autoNext, autoSkipIntro } = params;
     const anilistNum = parseInt(animeId, 10);
     let resolvedAnilistId = !isNaN(anilistNum) && anilistNum > 0 ? anilistNum : 16498;
     let resolvedMalId = null;
@@ -4420,7 +4638,8 @@ var StreamingEngine = class {
         audio: activeAudio,
         time,
         autoplay,
-        autoNext
+        autoNext,
+        autoSkipIntro
       }).catch(() => [])
     );
     const sourceArrays = await Promise.all(allSourcePromises);
@@ -4512,6 +4731,7 @@ streamRouter.get("/:animeId/:episodeNumber", async (req, res) => {
     const time = rawTime && !isNaN(rawTime) && rawTime >= 0 && rawTime < 1e5 ? rawTime : void 0;
     const autoplay = req.query.autoplay !== "false";
     const autoNext = req.query.autonext !== "false";
+    const autoSkipIntro = req.query.autoSkipIntro !== "false";
     const streamResult = await StreamingEngine.resolveStream({
       animeId,
       episodeNumber: epNum,
@@ -4519,7 +4739,8 @@ streamRouter.get("/:animeId/:episodeNumber", async (req, res) => {
       server,
       time,
       autoplay,
-      autoNext
+      autoNext,
+      autoSkipIntro
     });
     return res.json({
       stream: streamResult,
@@ -5614,6 +5835,35 @@ var communityRouter = Router7();
 var VALID_ANIME_ID = /^[a-zA-Z0-9:_-]{1,40}$/;
 var VALID_EPISODE_ID = /^[a-zA-Z0-9:_-]{3,80}$/;
 var VALID_USERNAME = /^[a-zA-Z0-9_]{3,20}$/;
+var DEFAULT_PROFILE_SETTINGS = {
+  autoNext: true,
+  autoPlay: true,
+  autoSkipIntro: true,
+  enableDub: true,
+  playOriginalAudio: true,
+  titleLanguage: "en",
+  showCommentsAtHome: false,
+  publicWatchlist: true,
+  publicActivities: true,
+  publicFriendsList: true,
+  publicFrames: true
+};
+function sanitizeProfileSettings(raw, base = DEFAULT_PROFILE_SETTINGS) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  return {
+    autoNext: typeof src.autoNext === "boolean" ? src.autoNext : base.autoNext,
+    autoPlay: typeof src.autoPlay === "boolean" ? src.autoPlay : base.autoPlay,
+    autoSkipIntro: typeof src.autoSkipIntro === "boolean" ? src.autoSkipIntro : base.autoSkipIntro,
+    enableDub: typeof src.enableDub === "boolean" ? src.enableDub : base.enableDub,
+    playOriginalAudio: typeof src.playOriginalAudio === "boolean" ? src.playOriginalAudio : base.playOriginalAudio,
+    titleLanguage: src.titleLanguage === "jp" ? "jp" : src.titleLanguage === "en" ? "en" : base.titleLanguage,
+    showCommentsAtHome: typeof src.showCommentsAtHome === "boolean" ? src.showCommentsAtHome : base.showCommentsAtHome,
+    publicWatchlist: typeof src.publicWatchlist === "boolean" ? src.publicWatchlist : base.publicWatchlist,
+    publicActivities: typeof src.publicActivities === "boolean" ? src.publicActivities : base.publicActivities,
+    publicFriendsList: typeof src.publicFriendsList === "boolean" ? src.publicFriendsList : base.publicFriendsList,
+    publicFrames: typeof src.publicFrames === "boolean" ? src.publicFrames : base.publicFrames
+  };
+}
 var userRateBuckets = {
   comment: /* @__PURE__ */ new Map(),
   voteOrReaction: /* @__PURE__ */ new Map(),
@@ -5727,8 +5977,16 @@ async function requireModerator(req, res, next) {
 }
 async function ensureProfileExists(user) {
   const admin = SupabaseService.getAdminClient();
-  const { data: existing } = await admin.from("profiles").select("id, username, display_name, avatar_url, role, created_at").eq("id", user.id).maybeSingle();
-  if (existing) return existing;
+  let existingRes = await admin.from("profiles").select("id, username, display_name, avatar_url, role, settings, created_at").eq("id", user.id).maybeSingle();
+  if (existingRes.error && existingRes.error.message?.includes("settings")) {
+    existingRes = await admin.from("profiles").select("id, username, display_name, avatar_url, role, created_at").eq("id", user.id).maybeSingle();
+  }
+  if (existingRes.data) {
+    return {
+      ...existingRes.data,
+      settings: sanitizeProfileSettings(existingRes.data.settings)
+    };
+  }
   const meta = user.user_metadata || {};
   const rawDisplay = String(
     meta.full_name || meta.name || meta.user_name || meta.preferred_username || user.email?.split("@")[0] || "Slayer"
@@ -5740,7 +5998,7 @@ async function ensureProfileExists(user) {
   const uniqueSuffix = String(user.id).replace(/-/g, "").slice(0, 6);
   const candidateUsername = `${safeSlug}_${uniqueSuffix}`.slice(0, 20);
   const avatarUrl = meta.avatar_url || meta.picture || null;
-  const { data: created } = await admin.from("profiles").upsert(
+  let createdRes = await admin.from("profiles").upsert(
     {
       id: user.id,
       username: candidateUsername,
@@ -5748,8 +6006,19 @@ async function ensureProfileExists(user) {
       avatar_url: avatarUrl
     },
     { onConflict: "id" }
-  ).select("id, username, display_name, avatar_url, role, created_at").single();
-  return created;
+  ).select("id, username, display_name, avatar_url, role, settings, created_at").single();
+  if (createdRes.error && createdRes.error.message?.includes("settings")) {
+    createdRes = await admin.from("profiles").upsert(
+      {
+        id: user.id,
+        username: candidateUsername,
+        display_name: rawDisplay,
+        avatar_url: avatarUrl
+      },
+      { onConflict: "id" }
+    ).select("id, username, display_name, avatar_url, role, created_at").single();
+  }
+  return createdRes.data ? { ...createdRes.data, settings: sanitizeProfileSettings(createdRes.data.settings) } : null;
 }
 communityRouter.get("/config", (_req, res) => {
   res.setHeader("Cache-Control", "public, max-age=300");
@@ -5775,7 +6044,7 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
   }
   try {
     const user = req.supabaseUser;
-    await ensureProfileExists(user);
+    const currentProfile = await ensureProfileExists(user);
     const updates = {};
     if (req.body.username !== void 0) {
       const username = sanitizeString(req.body.username, 20);
@@ -5803,13 +6072,31 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
       }
       updates.avatar_url = avatarRaw || null;
     }
+    if (req.body.settings !== void 0 && typeof req.body.settings === "object" && req.body.settings !== null) {
+      updates.settings = sanitizeProfileSettings(req.body.settings, currentProfile?.settings || DEFAULT_PROFILE_SETTINGS);
+    }
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ success: false, error: "No valid profile fields provided." });
     }
     const admin = SupabaseService.getAdminClient();
-    const { data, error } = await admin.from("profiles").update(updates).eq("id", user.id).select("id, username, display_name, avatar_url, role, created_at").single();
-    if (error) {
-      if (error.code === "23505") {
+    let updateRes = await admin.from("profiles").update(updates).eq("id", user.id).select("id, username, display_name, avatar_url, role, settings, created_at").single();
+    if (updateRes.error && updateRes.error.message?.includes("settings")) {
+      const fallbackUpdates = { ...updates };
+      delete fallbackUpdates.settings;
+      if (Object.keys(fallbackUpdates).length > 0) {
+        updateRes = await admin.from("profiles").update(fallbackUpdates).eq("id", user.id).select("id, username, display_name, avatar_url, role, created_at").single();
+      } else {
+        return res.json({
+          success: true,
+          profile: {
+            ...currentProfile,
+            settings: updates.settings || DEFAULT_PROFILE_SETTINGS
+          }
+        });
+      }
+    }
+    if (updateRes.error) {
+      if (updateRes.error.code === "23505") {
         return res.status(409).json({
           success: false,
           code: "USERNAME_TAKEN",
@@ -5818,7 +6105,13 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
       }
       return res.status(400).json({ success: false, error: "Could not update profile." });
     }
-    return res.json({ success: true, profile: data });
+    return res.json({
+      success: true,
+      profile: {
+        ...updateRes.data,
+        settings: sanitizeProfileSettings(updateRes.data?.settings || updates.settings)
+      }
+    });
   } catch (err) {
     console.warn("[Community] Profile update error:", err?.message);
     return res.status(500).json({ success: false, error: "Profile update failed." });
@@ -6287,6 +6580,31 @@ communityRouter.post("/comments/:commentId/vote", requireAuth, interactionLimite
   } catch (err) {
     console.warn("[Community] Vote error:", err?.message);
     return res.status(500).json({ success: false, error: "Failed to update vote." });
+  }
+});
+communityRouter.get("/recent", async (req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=60");
+  if (!SupabaseService.isConfigured()) {
+    return res.json({ comments: [] });
+  }
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit || "8"), 10) || 8, 1), 16);
+  try {
+    const admin = SupabaseService.getAdminClient();
+    const { data, error } = await admin.rpc("get_recent_public_comments", { p_limit: limit });
+    if (error) throw error;
+    const comments = (Array.isArray(data) ? data : []).map((r) => ({
+      id: Number(r.id),
+      animeId: r.anime_id,
+      episodeId: r.episode_id || null,
+      content: r.content,
+      createdAt: r.created_at,
+      username: r.username,
+      displayName: r.display_name || r.username,
+      avatarUrl: r.avatar_url || null
+    }));
+    return res.json({ comments });
+  } catch {
+    return res.json({ comments: [] });
   }
 });
 communityRouter.post("/comments/:commentId/report", requireAuth, reportLimiter, async (req, res) => {

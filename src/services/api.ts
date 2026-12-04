@@ -551,12 +551,20 @@ export const api = {
     audio: 'sub' | 'dub' | 'hindi' = 'sub',
     server?: string,
     time?: number,
-    forceRefresh = false
+    forceRefresh = false,
+    options?: {
+      autoplay?: boolean;
+      autoNext?: boolean;
+      autoSkipIntro?: boolean;
+    }
   ) {
     try {
       const query = new URLSearchParams({ audio });
       if (server) query.set('server', server);
       if (time && time > 0) query.set('time', Math.floor(time).toString());
+      if (options?.autoplay === false) query.set('autoplay', 'false');
+      if (options?.autoNext === false) query.set('autonext', 'false');
+      if (options?.autoSkipIntro === false) query.set('autoSkipIntro', 'false');
 
       return await cachedFetchJson<any>(
         `${API_BASE}/stream/${animeId}/${episodeNumber}?${query.toString()}`,

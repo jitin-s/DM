@@ -1,5 +1,6 @@
 import { prisma } from '../db';
 import { AniListService } from './anilistService';
+import { isOfficialHindiAnime } from './hindiCatalogService';
 
 export const VIDWAVE_EMBED_HOST = 'https://embed.vidwave.sbs';
 export const VIDWAVE_ALT_HOST = 'https://embed.vidwave.site';
@@ -120,8 +121,8 @@ export class VidWaveService {
       audios.push('dub');
     }
 
-    // Hindi Dub check: only for verified Hindi dubbed anime
-    if (record?.isHindiDubbed === true) {
+    // Hindi Dub check: only for verified official Hindi dubbed anime
+    if (isOfficialHindiAnime(anilistId, record?.status)) {
       audios.push('hindi');
     }
 
@@ -300,8 +301,8 @@ export class VidWaveService {
     let servers: StreamServerOption[] = [];
 
     if (activeAudio === 'hindi') {
-      // Provider B: Hindi Anime
-      const hindiServer = currentServer === 'hindi-backup' ? 'main' : 'main'; // server=main is active
+      // Provider B: Hindi Anime (https://embed.vidwave.sbs/provider/hindi-anime)
+      const hindiServer = currentServer === 'hindi-backup' ? 'backup' : 'main';
       embedUrl = this.buildHindiUrl({
         anilistId: resolvedAnilistId,
         episode: episodeNumber,

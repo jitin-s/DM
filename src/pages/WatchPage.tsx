@@ -51,7 +51,7 @@ export const WatchPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const { isInWatchlist, toggleWatchlist, addToHistory } = useWatchlist();
-  const { getDisplayTitle } = usePreferences();
+  const { settings, getDisplayTitle } = usePreferences();
 
   const initialCached = (location.state as any)?.anime || api.getCachedAnimeSummary(id);
   const [anime, setAnime] = useState<any>(initialCached || null);
@@ -64,9 +64,11 @@ export const WatchPage: React.FC = () => {
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamingState, setStreamingState] = useState<'IDLE' | 'CHECKING' | 'LANGUAGE_UNAVAILABLE' | 'SOURCE_FOUND' | 'INITIALIZING' | 'READY' | 'BUFFERING' | 'PLAYING' | 'SWITCHING_SOURCE' | 'FAILED' | 'RETRYING'>('IDLE');
 
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(() => Boolean(settings.autoPlay));
   const [selectedServer, setSelectedServer] = useState<string>('aniembed-ultra');
-  const [audioTrack, setAudioTrack] = useState<'sub' | 'dub' | 'hindi'>('sub');
+  const [audioTrack, setAudioTrack] = useState<'sub' | 'dub' | 'hindi'>(() =>
+    !settings.playOriginalAudio && settings.enableDub ? 'dub' : 'sub'
+  );
   const [availableAudios, setAvailableAudios] = useState<('sub' | 'dub' | 'hindi')[]>(['sub', 'dub']);
   const [languageStatus, setLanguageStatus] = useState<{
     sub: 'available' | 'checking' | 'unavailable';
@@ -218,7 +220,11 @@ export const WatchPage: React.FC = () => {
     const timeToSeek = seekTime !== undefined ? seekTime : lastProgressSecondsRef.current;
 
     api
-      .getStream(String(animeIdentifier), currentEpNum, activeAudio, activeServer, timeToSeek, forceRefresh)
+      .getStream(String(animeIdentifier), currentEpNum, activeAudio, activeServer, timeToSeek, forceRefresh, {
+        autoplay: settings.autoPlay,
+        autoNext: settings.autoNext,
+        autoSkipIntro: settings.autoSkipIntro,
+      })
       .then(data => {
         if (reqId !== streamRequestIdRef.current) return;
         setStreamData(data);
@@ -246,7 +252,7 @@ export const WatchPage: React.FC = () => {
           setIsStreamLoading(false);
         }
       });
-  }, [id, anime?.anilistId, anime?.id, currentEpNum, audioTrack, selectedServer]);
+  }, [id, anime?.anilistId, anime?.id, currentEpNum, audioTrack, selectedServer, settings.autoPlay, settings.autoNext, settings.autoSkipIntro]);
 
   useEffect(() => {
     fetchStreamData();
@@ -466,8 +472,12 @@ export const WatchPage: React.FC = () => {
                 isPlaying={isPlaying}
                 onPlay={() => setIsPlaying(true)}
                 onTimeUpdate={handleTimeUpdate}
-                onComplete={handleNextEp}
-                onAutoNext={handleNextEp}
+                onComplete={() => {
+                  if (settings.autoNext) handleNextEp();
+                }}
+                onAutoNext={() => {
+                  if (settings.autoNext) handleNextEp();
+                }}
                 onError={handlePlayerError}
                 isLoading={isStreamLoading}
                 streamError={streamError}
@@ -563,24 +573,26 @@ export const WatchPage: React.FC = () => {
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                     </button>
 
-                    <button
-                      onClick={() => handleAudioSwitch('dub')}
-                      disabled={languageStatus.dub === 'unavailable'}
-                      className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed ${
-                        audioTrack === 'dub'
-                          ? 'bg-[#F01428] text-white shadow-md shadow-[#F01428]/30 font-extrabold'
-                          : 'text-[#9E9EB2] hover:text-white'
-                      }`}
-                      title={languageStatus.dub === 'unavailable' ? 'English Dub not available for this episode' : 'English Dubbed Audio'}
-                    >
-                      <span>🇬🇧</span>
-                      <span>DUB</span>
-                      {languageStatus.dub === 'checking' ? (
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
-                      ) : languageStatus.dub === 'available' ? (
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      ) : null}
-                    </button>
+                    {settings.enableDub && (
+                      <button
+                        onClick={() => handleAudioSwitch('dub')}
+                        disabled={languageStatus.dub === 'unavailable'}
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed ${
+                          audioTrack === 'dub'
+                            ? 'bg-[#F01428] text-white shadow-md shadow-[#F01428]/30 font-extrabold'
+                            : 'text-[#9E9EB2] hover:text-white'
+                        }`}
+                        title={languageStatus.dub === 'unavailable' ? 'English Dub not available for this episode' : 'English Dubbed Audio'}
+                      >
+                        <span>🇬🇧</span>
+                        <span>DUB</span>
+                        {languageStatus.dub === 'checking' ? (
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+                        ) : languageStatus.dub === 'available' ? (
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        ) : null}
+                      </button>
+                    )}
 
                     {availableAudios.includes('hindi') && (
                       <button

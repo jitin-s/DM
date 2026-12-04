@@ -63,6 +63,7 @@ streamRouter.get('/:animeId/:episodeNumber', async (req: Request, res: Response)
 
     const autoplay = req.query.autoplay !== 'false';
     const autoNext = req.query.autonext !== 'false';
+    const autoSkipIntro = req.query.autoSkipIntro !== 'false';
 
     const streamResult = await StreamingEngine.resolveStream({
       animeId,
@@ -72,6 +73,7 @@ streamRouter.get('/:animeId/:episodeNumber', async (req: Request, res: Response)
       time,
       autoplay,
       autoNext,
+      autoSkipIntro,
     });
 
     return res.json({

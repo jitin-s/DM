@@ -5,6 +5,7 @@ import { AnimeAggregationService } from '../services/animeAggregationService';
 import { EpisodeMetadataService } from '../services/episodeMetadataService';
 import { MalService } from '../services/malService';
 import { CastService } from '../services/castService';
+import { isOfficialHindiAnime } from '../services/hindiCatalogService';
 import { cacheResponse } from '../middleware/cache';
 import { searchRateLimiter, sanitizeString, sanitizeNumber } from '../middleware/security';
 
@@ -127,6 +128,7 @@ function formatAnimeItem(item: any) {
     nextAiring: item.nextAiringEpisode || undefined,
     subAvailable: item.status !== 'NOT_YET_RELEASED',
     dubAvailable: item.status !== 'NOT_YET_RELEASED' && Boolean(item.isEnglishDubbed || (item.popularity && item.popularity > 25000)),
+    isHindiDubbed: isOfficialHindiAnime(resolvedAnilistId, item.status),
     isTrending: Boolean(item.isTrending),
     isPopular: Boolean(item.isPopular),
     isTopRated: Boolean(item.isTopRated),
@@ -560,6 +562,24 @@ animeRouter.get('/search', searchRateLimiter, cacheResponse(120), async (req: Re
     // If A-Z letter filter is selected without search query, use letter prefix search or broader fetch
     const effectiveQuery = q || (az && /^[A-Z]$/i.test(az) ? az : undefined);
 
+    // Special path: filtering purely for official Hindi-dubbed catalog
+    const langUpper = language ? language.toUpperCase() : '';
+    if (
+      langUpper === 'HINDI' &&
+      !effectiveQuery &&
+      !genre &&
+      (!genres || genres.length === 0) &&
+      !format &&
+      !year
+    ) {
+      const hindiItems = await AniListService.getDubbedCollection('hindi', page, perPage);
+      return res.json({
+        items: hindiItems.map(formatAnimeItem),
+        total: hindiItems.length,
+        hasNextPage: hindiItems.length >= perPage,
+      });
+    }
+
     const result = await AniListService.search({
       query: effectiveQuery,
       genre,
@@ -601,7 +621,7 @@ animeRouter.get('/search', searchRateLimiter, cacheResponse(120), async (req: Re
       if (langUpper === 'DUB') {
         formatted = formatted.filter(item => item.dubAvailable);
       } else if (langUpper === 'HINDI') {
-        formatted = formatted.filter(item => item.isHindiDubbed || item.dubAvailable);
+        formatted = formatted.filter(item => item.isHindiDubbed);
       } else if (langUpper === 'SUB') {
         formatted = formatted.filter(item => item.subAvailable);
       }

@@ -10,9 +10,47 @@ import {
   ShieldAlert,
   Calendar,
   Link2,
+  Sliders,
 } from 'lucide-react';
 import { useAuth, saveOAuthReturnPath } from '../../context/AuthContext';
+import { usePreferences, UserProfileSettings } from '../../context/PreferencesContext';
 import { getSupabaseClient } from '../../lib/supabaseClient';
+
+interface SettingToggleRowProps {
+  label: string;
+  description?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}
+
+const SettingToggleRow: React.FC<SettingToggleRowProps> = ({
+  label,
+  description,
+  checked,
+  onChange,
+}) => (
+  <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-[#161621] border border-white/[0.06] hover:border-white/15 transition-colors cursor-pointer">
+    <div className="min-w-0 space-y-0.5">
+      <div className="text-xs sm:text-sm font-semibold text-white">{label}</div>
+      {description && <p className="text-[11px] text-[#8E8EA4] leading-snug">{description}</p>}
+    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border transition-colors cursor-pointer mt-0.5 ${
+        checked ? 'bg-[#F01428] border-[#F01428]' : 'bg-[#262635] border-white/15'
+      }`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow transform transition-transform mt-[1px] ${
+          checked ? 'translate-x-4' : 'translate-x-0.5'
+        }`}
+      />
+    </button>
+  </label>
+);
 
 export const ProfileModal: React.FC = () => {
   const {
@@ -24,10 +62,13 @@ export const ProfileModal: React.FC = () => {
     updateProfile,
     signOut,
   } = useAuth();
+  const { settings: localSettings, updateSettings } = usePreferences();
 
+  const [activeTab, setActiveTab] = useState<'profile' | 'preferences'>('profile');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
+  const [draftSettings, setDraftSettings] = useState<UserProfileSettings>(localSettings);
   const [saving, setSaving] = useState(false);
   const [linkingProvider, setLinkingProvider] = useState<'google' | 'discord' | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -37,9 +78,10 @@ export const ProfileModal: React.FC = () => {
       setUsername(profile.username);
       setDisplayName(profile.displayName || '');
       setAvatarUrl(profile.avatarUrl || '');
+      setDraftSettings(profile.settings || localSettings);
       setFeedback(null);
     }
-  }, [profile, isProfileModalOpen]);
+  }, [profile, isProfileModalOpen, localSettings]);
 
   useEffect(() => {
     if (!isProfileModalOpen) return;
@@ -61,13 +103,15 @@ export const ProfileModal: React.FC = () => {
     setFeedback(null);
     setSaving(true);
     try {
+      updateSettings(draftSettings);
       const res = await updateProfile({
         username: username.trim().slice(0, 20),
         displayName: displayName.trim().slice(0, 40) || null,
         avatarUrl: avatarUrl.trim() || null,
+        settings: draftSettings,
       });
       if (res.success) {
-        setFeedback({ type: 'success', text: 'Profile saved cleanly!' });
+        setFeedback({ type: 'success', text: 'Profile & preferences saved cleanly!' });
       } else {
         setFeedback({ type: 'error', text: res.error || 'Could not update profile.' });
       }
@@ -108,11 +152,11 @@ export const ProfileModal: React.FC = () => {
       onClick={closeProfileModal}
     >
       <div
-        className="w-full max-w-lg bg-[#101018] border border-white/10 rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-xl bg-[#101018] border border-white/10 rounded-2xl shadow-2xl overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 bg-[#161622] border-b border-white/[0.08]">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-full overflow-hidden bg-[#1D1D2B] border border-white/15 shrink-0 flex items-center justify-center">
               {(avatarUrl || profile.avatarUrl) ? (
                 <img
@@ -124,16 +168,16 @@ export const ProfileModal: React.FC = () => {
                 <User className="w-5 h-5 text-[#9E9EB2]" />
               )}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-black text-white font-heading">{profile.displayName}</h2>
+                <h2 className="text-base font-black text-white font-heading truncate">{profile.displayName}</h2>
                 {profile.role !== 'user' && (
                   <span className="px-2 py-0.5 rounded bg-[#F01428]/20 text-[#FF5D6E] border border-[#F01428]/30 text-[10px] font-bold uppercase">
                     {profile.role}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[#9E9EB2]">@{profile.username}</p>
+              <p className="text-xs text-[#9E9EB2] truncate">@{profile.username}</p>
             </div>
           </div>
 
@@ -141,13 +185,41 @@ export const ProfileModal: React.FC = () => {
             type="button"
             onClick={closeProfileModal}
             aria-label="Close profile modal"
-            className="p-1.5 rounded-lg bg-white/5 hover:bg-[#F01428] text-[#9E9EB2] hover:text-white transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg bg-white/5 hover:bg-[#F01428] text-[#9E9EB2] hover:text-white transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-5 max-h-[82vh] overflow-y-auto custom-scrollbar">
+        {/* Sub-Navigation Tabs */}
+        <div className="flex gap-1 px-5 pt-3 bg-[#12121A] border-b border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => setActiveTab('profile')}
+            className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+              activeTab === 'profile'
+                ? 'border-[#F01428] text-white'
+                : 'border-transparent text-[#8E8EA4] hover:text-white'
+            }`}
+          >
+            <User className="w-3.5 h-3.5" />
+            <span>Profile & Account</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('preferences')}
+            className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+              activeTab === 'preferences'
+                ? 'border-[#F01428] text-white'
+                : 'border-transparent text-[#8E8EA4] hover:text-white'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>Player & Privacy Settings</span>
+          </button>
+        </div>
+
+        <div className="p-5 space-y-5 max-h-[76vh] overflow-y-auto custom-scrollbar">
           {feedback && (
             <div
               className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
@@ -165,54 +237,154 @@ export const ProfileModal: React.FC = () => {
             </div>
           )}
 
-          <form onSubmit={handleSave} className="space-y-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#C4C4D4]">Username (max 20)</label>
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  maxLength={20}
-                  value={username}
-                  onChange={e => setUsername(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-[#181823] border border-white/10 focus:border-[#F01428] text-sm text-white focus:outline-none"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#C4C4D4]">Display Name (optional)</label>
-                <input
-                  type="text"
-                  maxLength={40}
-                  value={displayName}
-                  onChange={e => setDisplayName(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-[#181823] border border-white/10 focus:border-[#F01428] text-sm text-white focus:outline-none"
-                />
-              </div>
-            </div>
+          <form onSubmit={handleSave} className="space-y-4">
+            {activeTab === 'profile' ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-[#C4C4D4]">Username (max 20)</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={20}
+                      value={username}
+                      onChange={e => setUsername(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl bg-[#181823] border border-white/10 focus:border-[#F01428] text-sm text-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-[#C4C4D4]">Display Name (optional)</label>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={displayName}
+                      onChange={e => setDisplayName(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl bg-[#181823] border border-white/10 focus:border-[#F01428] text-sm text-white focus:outline-none"
+                    />
+                  </div>
+                </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-[#C4C4D4]">External Avatar URL (HTTPS)</label>
-              <input
-                type="url"
-                value={avatarUrl}
-                onChange={e => setAvatarUrl(e.target.value)}
-                placeholder="https://cdn.example.com/avatar.png"
-                className="w-full h-10 px-3 rounded-xl bg-[#181823] border border-white/10 focus:border-[#F01428] text-sm text-white placeholder-[#646478] focus:outline-none"
-              />
-            </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-[#C4C4D4]">External Avatar URL (HTTPS)</label>
+                  <input
+                    type="url"
+                    value={avatarUrl}
+                    onChange={e => setAvatarUrl(e.target.value)}
+                    placeholder="https://cdn.example.com/avatar.png"
+                    className="w-full h-10 px-3 rounded-xl bg-[#181823] border border-white/10 focus:border-[#F01428] text-sm text-white placeholder-[#646478] focus:outline-none"
+                  />
+                </div>
 
-            {profile.createdAt && (
-              <div className="flex items-center gap-1.5 text-[11px] text-[#8E8EA4]">
-                <Calendar className="w-3.5 h-3.5 text-[#F01428]" />
-                <span>
-                  Member since{' '}
-                  {new Date(profile.createdAt).toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  })}
-                </span>
+                {profile.createdAt && (
+                  <div className="flex items-center gap-1.5 text-[11px] text-[#8E8EA4]">
+                    <Calendar className="w-3.5 h-3.5 text-[#F01428]" />
+                    <span>
+                      Member since{' '}
+                      {new Date(profile.createdAt).toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="space-y-3">
+                <div className="space-y-2">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#9E9EB2]">
+                    Playback Controls
+                  </h3>
+                  <SettingToggleRow
+                    label="Auto Next"
+                    checked={draftSettings.autoNext}
+                    onChange={v => setDraftSettings(s => ({ ...s, autoNext: v }))}
+                  />
+                  <SettingToggleRow
+                    label="Auto Play"
+                    checked={draftSettings.autoPlay}
+                    onChange={v => setDraftSettings(s => ({ ...s, autoPlay: v }))}
+                  />
+                  <SettingToggleRow
+                    label="Auto Skip Intro"
+                    checked={draftSettings.autoSkipIntro}
+                    onChange={v => setDraftSettings(s => ({ ...s, autoSkipIntro: v }))}
+                  />
+                  <SettingToggleRow
+                    label="Enable DUB"
+                    checked={draftSettings.enableDub}
+                    onChange={v => setDraftSettings(s => ({ ...s, enableDub: v }))}
+                  />
+                  <SettingToggleRow
+                    label="Play Original Audio"
+                    description="If enabled, the player will play original audio by default."
+                    checked={draftSettings.playOriginalAudio}
+                    onChange={v => setDraftSettings(s => ({ ...s, playOriginalAudio: v }))}
+                  />
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#161621] border border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-semibold text-white">Language for anime name</span>
+                  <div className="inline-flex p-0.5 rounded-lg bg-[#0E0E15] border border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setDraftSettings(s => ({ ...s, titleLanguage: 'en' }))}
+                      className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                        draftSettings.titleLanguage === 'en'
+                          ? 'bg-[#F01428] text-white'
+                          : 'text-[#8E8EA4] hover:text-white'
+                      }`}
+                    >
+                      English
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftSettings(s => ({ ...s, titleLanguage: 'jp' }))}
+                      className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                        draftSettings.titleLanguage === 'jp'
+                          ? 'bg-[#F01428] text-white'
+                          : 'text-[#8E8EA4] hover:text-white'
+                      }`}
+                    >
+                      Japanese
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#9E9EB2]">
+                    Community & Profile Privacy
+                  </h3>
+                  <SettingToggleRow
+                    label="Show comments at home"
+                    checked={draftSettings.showCommentsAtHome}
+                    onChange={v => setDraftSettings(s => ({ ...s, showCommentsAtHome: v }))}
+                  />
+                  <SettingToggleRow
+                    label="Public Watch List"
+                    checked={draftSettings.publicWatchlist}
+                    onChange={v => setDraftSettings(s => ({ ...s, publicWatchlist: v }))}
+                  />
+                  <SettingToggleRow
+                    label="Public Activities"
+                    description="If disabled, your comments and replies won't show on your public profile."
+                    checked={draftSettings.publicActivities}
+                    onChange={v => setDraftSettings(s => ({ ...s, publicActivities: v }))}
+                  />
+                  <SettingToggleRow
+                    label="Public Friends List"
+                    description="If disabled, your friends won't show on your public profile."
+                    checked={draftSettings.publicFriendsList}
+                    onChange={v => setDraftSettings(s => ({ ...s, publicFriendsList: v }))}
+                  />
+                  <SettingToggleRow
+                    label="Public Frames"
+                    description="If disabled, the shop frames you own won't show on your public profile. The frame you wear still shows around your avatar."
+                    checked={draftSettings.publicFrames}
+                    onChange={v => setDraftSettings(s => ({ ...s, publicFrames: v }))}
+                  />
+                </div>
               </div>
             )}
 
@@ -222,39 +394,40 @@ export const ProfileModal: React.FC = () => {
               className="w-full h-10 rounded-xl bg-[#F01428] hover:bg-[#D01020] disabled:opacity-50 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-2"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>Save Profile Changes</span>
+              <span>Save Profile & Settings</span>
             </button>
           </form>
 
-          {/* Secure Account Linking */}
-          <div className="pt-4 border-t border-white/[0.08] space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-              <Link2 className="w-3.5 h-3.5 text-[#F01428]" />
-              <span>Linked Sign-In Methods</span>
+          {activeTab === 'profile' && (
+            <div className="pt-4 border-t border-white/[0.08] space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <Link2 className="w-3.5 h-3.5 text-[#F01428]" />
+                <span>Linked Sign-In Methods</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(['google', 'discord'] as const).map(provider => {
+                  const isLinked = linkedProviders.has(provider);
+                  const label = provider === 'google' ? 'Google' : 'Discord';
+                  return (
+                    <button
+                      key={provider}
+                      type="button"
+                      disabled={isLinked || linkingProvider !== null}
+                      onClick={() => handleLinkIdentity(provider)}
+                      className={`h-9 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-2 transition-all ${
+                        isLinked
+                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 cursor-default'
+                          : 'bg-[#181823] hover:bg-[#222230] border-white/10 text-white cursor-pointer'
+                      }`}
+                    >
+                      {linkingProvider === provider && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{isLinked ? `${label} Linked` : `Link ${label}`}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {(['google', 'discord'] as const).map(provider => {
-                const isLinked = linkedProviders.has(provider);
-                const label = provider === 'google' ? 'Google' : 'Discord';
-                return (
-                  <button
-                    key={provider}
-                    type="button"
-                    disabled={isLinked || linkingProvider !== null}
-                    onClick={() => handleLinkIdentity(provider)}
-                    className={`h-9 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-2 transition-all ${
-                      isLinked
-                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 cursor-default'
-                        : 'bg-[#181823] hover:bg-[#222230] border-white/10 text-white cursor-pointer'
-                    }`}
-                  >
-                    {linkingProvider === provider && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{isLinked ? `${label} Linked` : `Link ${label}`}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          )}
 
           {/* Moderation Queue Link (verified moderators/admins only) + Sign Out */}
           <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">

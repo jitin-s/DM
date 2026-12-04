@@ -10,10 +10,13 @@ import {
   Globe,
   History,
   Radio,
+  MessageSquare,
+  User,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { AnimeItem } from '../types/anime';
 import { useWatchlist } from '../context/WatchlistContext';
+import { usePreferences } from '../context/PreferencesContext';
 import { HeroCarousel } from '../components/hero/HeroCarousel';
 import { TrendingSection } from '../components/sections/TrendingSection';
 import { FeaturedColumnsSection } from '../components/sections/FeaturedColumnsSection';
@@ -25,6 +28,8 @@ import { AdsterraNativeBanner, AdsterraBanner300x250, AdsterraSmartlinkButton } 
 
 export const HomePage: React.FC = () => {
   const { historyItems } = useWatchlist();
+  const { settings } = usePreferences();
+  const [recentComments, setRecentComments] = useState<any[]>([]);
   const [trending, setTrending] = useState<AnimeItem[]>([]);
   const [popular, setPopular] = useState<AnimeItem[]>([]);
   const [airing, setAiring] = useState<AnimeItem[]>([]);
@@ -97,6 +102,25 @@ export const HomePage: React.FC = () => {
       .then(items => setEnglishDubbed(items || []))
       .finally(() => setLoading(prev => ({ ...prev, english: false })));
   }, []);
+
+  useEffect(() => {
+    if (!settings.showCommentsAtHome) {
+      setRecentComments([]);
+      return;
+    }
+    let active = true;
+    fetch('/api/community/recent?limit=6', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (active && Array.isArray(data?.comments)) {
+          setRecentComments(data.comments);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [settings.showCommentsAtHome]);
 
   return (
     <div className="pb-10">
@@ -254,6 +278,55 @@ export const HomePage: React.FC = () => {
                 View Full Schedule →
               </Link>
             </div>
+
+            {/* Optional Home Community Comments (only rendered when "Show comments at home" is enabled) */}
+            {settings.showCommentsAtHome && (
+              <section className="p-4 sm:p-5 rounded-2xl bg-[#121218] border border-white/[0.08] space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm sm:text-base font-black text-white font-heading flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-[#F01428]" />
+                    <span>Recent Community Comments</span>
+                  </h3>
+                  <span className="text-[11px] text-[#8E8EA4]">Public activity feed</span>
+                </div>
+                {recentComments.length === 0 ? (
+                  <p className="text-xs text-[#9E9EB2]">No public comments yet.</p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {recentComments.map((c: any) => {
+                      const targetHref =
+                        c.episodeId && String(c.episodeId).includes(':ep:')
+                          ? `/watch/${c.animeId}?ep=${String(c.episodeId).split(':ep:')[1]}#episode-comments`
+                          : `/anime/${c.animeId}#anime-comments`;
+                      return (
+                        <Link
+                          key={c.id}
+                          to={targetHref}
+                          className="p-3 rounded-xl bg-[#161621] hover:bg-[#1C1C2A] border border-white/[0.06] hover:border-[#F01428]/40 transition-colors flex items-start gap-2.5 min-w-0"
+                        >
+                          <div className="w-8 h-8 rounded-full overflow-hidden bg-[#222232] shrink-0 flex items-center justify-center">
+                            {c.avatarUrl ? (
+                              <img src={c.avatarUrl} alt={c.displayName} className="w-full h-full object-cover" />
+                            ) : (
+                              <User className="w-4 h-4 text-[#9E9EB2]" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-white truncate">{c.displayName}</span>
+                              <span className="text-[10px] text-[#F01428] shrink-0 font-semibold">
+                                {c.episodeId ? `EP ${String(c.episodeId).split(':ep:')[1] || ''}` : `Anime #${c.animeId}`}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#C4C4D4] line-clamp-2 break-words">{c.content}</p>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
 
           {/* RIGHT DISCOVERY SIDEBAR (3 of 12 columns on xl) */}

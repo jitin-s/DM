@@ -3,65 +3,151 @@ import { AnimeTitle } from '../types/anime';
 
 export type TitleLanguage = 'en' | 'jp';
 
+export interface UserProfileSettings {
+  autoNext: boolean;
+  autoPlay: boolean;
+  autoSkipIntro: boolean;
+  enableDub: boolean;
+  playOriginalAudio: boolean;
+  titleLanguage: TitleLanguage;
+  showCommentsAtHome: boolean;
+  publicWatchlist: boolean;
+  publicActivities: boolean;
+  publicFriendsList: boolean;
+  publicFrames: boolean;
+}
+
+export const DEFAULT_USER_SETTINGS: UserProfileSettings = {
+  autoNext: true,
+  autoPlay: true,
+  autoSkipIntro: true,
+  enableDub: true,
+  playOriginalAudio: true,
+  titleLanguage: 'en',
+  showCommentsAtHome: false,
+  publicWatchlist: true,
+  publicActivities: true,
+  publicFriendsList: true,
+  publicFrames: true,
+};
+
+export function sanitizeUserSettings(raw: any): UserProfileSettings {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    autoNext: typeof src.autoNext === 'boolean' ? src.autoNext : DEFAULT_USER_SETTINGS.autoNext,
+    autoPlay: typeof src.autoPlay === 'boolean' ? src.autoPlay : DEFAULT_USER_SETTINGS.autoPlay,
+    autoSkipIntro: typeof src.autoSkipIntro === 'boolean' ? src.autoSkipIntro : DEFAULT_USER_SETTINGS.autoSkipIntro,
+    enableDub: typeof src.enableDub === 'boolean' ? src.enableDub : DEFAULT_USER_SETTINGS.enableDub,
+    playOriginalAudio:
+      typeof src.playOriginalAudio === 'boolean'
+        ? src.playOriginalAudio
+        : DEFAULT_USER_SETTINGS.playOriginalAudio,
+    titleLanguage: src.titleLanguage === 'jp' ? 'jp' : src.titleLanguage === 'en' ? 'en' : DEFAULT_USER_SETTINGS.titleLanguage,
+    showCommentsAtHome:
+      typeof src.showCommentsAtHome === 'boolean'
+        ? src.showCommentsAtHome
+        : DEFAULT_USER_SETTINGS.showCommentsAtHome,
+    publicWatchlist:
+      typeof src.publicWatchlist === 'boolean' ? src.publicWatchlist : DEFAULT_USER_SETTINGS.publicWatchlist,
+    publicActivities:
+      typeof src.publicActivities === 'boolean' ? src.publicActivities : DEFAULT_USER_SETTINGS.publicActivities,
+    publicFriendsList:
+      typeof src.publicFriendsList === 'boolean' ? src.publicFriendsList : DEFAULT_USER_SETTINGS.publicFriendsList,
+    publicFrames:
+      typeof src.publicFrames === 'boolean' ? src.publicFrames : DEFAULT_USER_SETTINGS.publicFrames,
+  };
+}
+
 interface PreferencesContextType {
+  settings: UserProfileSettings;
   titleLanguage: TitleLanguage;
   setTitleLanguage: (lang: TitleLanguage) => void;
   toggleTitleLanguage: () => void;
+  updateSettings: (partial: Partial<UserProfileSettings>) => void;
+  applyProfileSettings: (remoteSettings?: Partial<UserProfileSettings> | null) => void;
   getDisplayTitle: (title?: Partial<AnimeTitle> | string | null, fallback?: string) => string;
 }
 
+const SETTINGS_STORAGE_KEY = 'devilmotion_user_settings_v1';
+const TITLE_LANG_STORAGE_KEY = 'devilmotion_title_lang';
+
 const PreferencesContext = createContext<PreferencesContextType>({
+  settings: DEFAULT_USER_SETTINGS,
   titleLanguage: 'en',
   setTitleLanguage: () => {},
   toggleTitleLanguage: () => {},
+  updateSettings: () => {},
+  applyProfileSettings: () => {},
   getDisplayTitle: () => 'Unknown Title',
 });
 
-const TITLE_LANG_STORAGE_KEY = 'devilmotion_title_lang';
-
 export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [titleLanguage, setTitleLanguageState] = useState<TitleLanguage>(() => {
+  const [settings, setSettings] = useState<UserProfileSettings>(() => {
     try {
-      const saved = localStorage.getItem(TITLE_LANG_STORAGE_KEY);
-      if (saved === 'jp' || saved === 'en') return saved;
+      const savedAll = localStorage.getItem(SETTINGS_STORAGE_KEY);
+      if (savedAll) {
+        return sanitizeUserSettings(JSON.parse(savedAll));
+      }
+      const savedLang = localStorage.getItem(TITLE_LANG_STORAGE_KEY);
+      if (savedLang === 'jp' || savedLang === 'en') {
+        return { ...DEFAULT_USER_SETTINGS, titleLanguage: savedLang };
+      }
     } catch {}
-    return 'en';
+    return DEFAULT_USER_SETTINGS;
   });
 
   useEffect(() => {
     try {
-      localStorage.setItem(TITLE_LANG_STORAGE_KEY, titleLanguage);
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+      localStorage.setItem(TITLE_LANG_STORAGE_KEY, settings.titleLanguage);
     } catch {}
-  }, [titleLanguage]);
+  }, [settings]);
 
   const setTitleLanguage = useCallback((lang: TitleLanguage) => {
-    setTitleLanguageState(lang);
+    setSettings(prev => (prev.titleLanguage === lang ? prev : { ...prev, titleLanguage: lang }));
   }, []);
 
   const toggleTitleLanguage = useCallback(() => {
-    setTitleLanguageState(prev => (prev === 'en' ? 'jp' : 'en'));
+    setSettings(prev => ({
+      ...prev,
+      titleLanguage: prev.titleLanguage === 'en' ? 'jp' : 'en',
+    }));
+  }, []);
+
+  const updateSettings = useCallback((partial: Partial<UserProfileSettings>) => {
+    setSettings(prev => sanitizeUserSettings({ ...prev, ...partial }));
+  }, []);
+
+  const applyProfileSettings = useCallback((remoteSettings?: Partial<UserProfileSettings> | null) => {
+    if (!remoteSettings || typeof remoteSettings !== 'object' || Object.keys(remoteSettings).length === 0) {
+      return;
+    }
+    setSettings(prev => sanitizeUserSettings({ ...prev, ...remoteSettings }));
   }, []);
 
   const getDisplayTitle = useCallback(
     (title?: Partial<AnimeTitle> | string | null, fallback = 'Unknown Title'): string => {
       if (!title) return fallback;
       if (typeof title === 'string') return title || fallback;
-      if (titleLanguage === 'jp') {
+      if (settings.titleLanguage === 'jp') {
         return title.romaji || title.english || title.native || fallback;
       }
       return title.english || title.romaji || title.native || fallback;
     },
-    [titleLanguage]
+    [settings.titleLanguage]
   );
 
   const value = useMemo(
     () => ({
-      titleLanguage,
+      settings,
+      titleLanguage: settings.titleLanguage,
       setTitleLanguage,
       toggleTitleLanguage,
+      updateSettings,
+      applyProfileSettings,
       getDisplayTitle,
     }),
-    [titleLanguage, setTitleLanguage, toggleTitleLanguage, getDisplayTitle]
+    [settings, setTitleLanguage, toggleTitleLanguage, updateSettings, applyProfileSettings, getDisplayTitle]
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

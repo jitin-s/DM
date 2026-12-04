@@ -1,6 +1,7 @@
 import { prisma } from '../db';
 import { AniListService } from './anilistService';
 import { VIDWAVE_EMBED_HOST, VIDWAVE_ALT_HOST } from './vidwaveService';
+import { isOfficialHindiAnime } from './hindiCatalogService';
 
 export type StreamingAudio = 'sub' | 'dub' | 'hindi';
 
@@ -47,6 +48,7 @@ export interface StreamingProviderAdapter {
     time?: number;
     autoplay?: boolean;
     autoNext?: boolean;
+    autoSkipIntro?: boolean;
   }): Promise<StreamSourceOption[]>;
 }
 
@@ -180,15 +182,16 @@ class AnimeEmbedAdapter implements StreamingProviderAdapter {
     time?: number;
     autoplay?: boolean;
     autoNext?: boolean;
+    autoSkipIntro?: boolean;
   }): Promise<StreamSourceOption[]> {
-    const { anilistId, episode, audio, autoplay = true, autoNext = true, time = 0 } = params;
+    const { anilistId, episode, audio, autoplay = true, autoNext = true, autoSkipIntro = true, time = 0 } = params;
     if (audio === 'hindi') return [];
 
     const track = audio === 'dub' ? 'dub' : 'sub';
     const query = new URLSearchParams({ track });
     if (autoplay) query.set('autoPlay', '1');
     if (autoNext) query.set('autoNext', '1');
-    query.set('autoSkip', '1');
+    if (autoSkipIntro) query.set('autoSkip', '1');
     if (time > 0) query.set('time', Math.floor(time).toString());
 
     const embedUrl = `https://animeembed.com/embed/ani/${anilistId}/${episode}?${query.toString()}`;
@@ -325,26 +328,15 @@ class VidWaveAltAdapter implements StreamingProviderAdapter {
 }
 
 // -------------------------------------------------------------
-// Adapter 4: VidWave Hindi Anime (Dedicated Hindi Dubbed Stream)
+// Adapter 4: VidWave Hindi Anime (https://embed.vidwave.sbs/provider/hindi-anime)
+// Configured exclusively for anime with verified official Hindi dubs
 // -------------------------------------------------------------
 class VidWaveHindiAdapter implements StreamingProviderAdapter {
   id = 'vidwave-hindi';
   name = 'VidWave Hindi Anime';
 
   async getSupportedLanguages(anilistId: number, animeRecord?: any): Promise<StreamingAudio[]> {
-    let isHindi = animeRecord?.isHindiDubbed;
-    if (isHindi === undefined) {
-      try {
-        const dbAnime = await prisma.anime.findUnique({
-          where: { anilistId },
-          select: { isHindiDubbed: true },
-        });
-        isHindi = Boolean(dbAnime?.isHindiDubbed);
-      } catch {
-        isHindi = false;
-      }
-    }
-    return isHindi ? ['hindi'] : [];
+    return isOfficialHindiAnime(anilistId, animeRecord?.status) ? ['hindi'] : [];
   }
 
   async checkAvailability(params: {
@@ -354,15 +346,7 @@ class VidWaveHindiAdapter implements StreamingProviderAdapter {
     audio: StreamingAudio;
   }): Promise<boolean> {
     if (params.audio !== 'hindi') return false;
-    try {
-      const dbAnime = await prisma.anime.findUnique({
-        where: { anilistId: params.anilistId },
-        select: { isHindiDubbed: true },
-      });
-      return Boolean(dbAnime?.isHindiDubbed);
-    } catch {
-      return false;
-    }
+    return isOfficialHindiAnime(params.anilistId);
   }
 
   async getSources(params: {
@@ -373,17 +357,22 @@ class VidWaveHindiAdapter implements StreamingProviderAdapter {
     time?: number;
     autoplay?: boolean;
     autoNext?: boolean;
+    autoSkipIntro?: boolean;
   }): Promise<StreamSourceOption[]> {
-    const { anilistId, episode, audio, autoplay = true, time = 0 } = params;
+    const { anilistId, episode, audio, autoplay = true, autoSkipIntro = true, time = 0 } = params;
     if (audio !== 'hindi') return [];
+    if (!isOfficialHindiAnime(anilistId)) return [];
 
-    const query = new URLSearchParams({
-      server: 'main',
-      autoplay: autoplay ? '1' : '0',
-      autoSkipIntro: '1',
-      skipSec: '85',
-    });
-    if (time > 0) query.set('time', Math.floor(time).toString());
+    const buildEmbed = (srv: 'main' | 'backup') => {
+      const query = new URLSearchParams({
+        server: srv,
+        time: String(time > 0 ? Math.floor(time) : 0),
+        autoplay: autoplay ? '1' : '0',
+        autoSkipIntro: autoSkipIntro ? '1' : '0',
+        skipSec: '85',
+      });
+      return `${VIDWAVE_EMBED_HOST}/anime/hindi/${anilistId}/${episode}?${query.toString()}`;
+    };
 
     return [
       {
@@ -391,13 +380,13 @@ class VidWaveHindiAdapter implements StreamingProviderAdapter {
         name: 'VidWave Hindi (Main Server)',
         whiteLabelName: 'Stream 1 (Hindi Direct)',
         providerId: 'vidwave-hindi',
-        embedUrl: `${VIDWAVE_EMBED_HOST}/anime/hindi/${anilistId}/${episode}?${query.toString()}`,
+        embedUrl: buildEmbed('main'),
         audio: 'hindi',
         isDefault: true,
         priority: 10 - getProviderPenalty('hindi-main'),
         quality: 'auto',
         iframeOptions: {
-          allow: 'fullscreen; accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture',
+          allow: 'autoplay; encrypted-media; fullscreen; picture-in-picture',
           referrerPolicy: 'strict-origin-when-cross-origin',
         },
         eventSpec: {
@@ -412,15 +401,15 @@ class VidWaveHindiAdapter implements StreamingProviderAdapter {
       },
       {
         id: 'hindi-backup',
-        name: 'VidWave Hindi (Fast Mirror)',
+        name: 'VidWave Hindi (Backup Server)',
         whiteLabelName: 'Stream 2 (Hindi Mirror)',
         providerId: 'vidwave-hindi',
-        embedUrl: `${VIDWAVE_EMBED_HOST}/anime/hindi/${anilistId}/${episode}?server=main&autoplay=1&autoSkipIntro=1&skipSec=85`,
+        embedUrl: buildEmbed('backup'),
         audio: 'hindi',
         priority: 8 - getProviderPenalty('hindi-backup'),
         quality: 'auto',
         iframeOptions: {
-          allow: 'fullscreen; accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture',
+          allow: 'autoplay; encrypted-media; fullscreen; picture-in-picture',
           referrerPolicy: 'strict-origin-when-cross-origin',
         },
         eventSpec: {
@@ -546,8 +535,8 @@ export class StreamingEngine {
       confirmedAudios.add('dub');
     }
 
-    // Check Hindi
-    if (animeRecord?.isHindiDubbed === true) {
+    // Check Official Hindi Dub Registry
+    if (isOfficialHindiAnime(resolvedAnilistId, animeRecord?.status)) {
       confirmedAudios.add('hindi');
     }
 
@@ -579,6 +568,7 @@ export class StreamingEngine {
     time?: number;
     autoplay?: boolean;
     autoNext?: boolean;
+    autoSkipIntro?: boolean;
   }): Promise<{
     available: boolean;
     embedUrl: string;
@@ -596,7 +586,7 @@ export class StreamingEngine {
       title?: string;
     };
   }> {
-    const { animeId, episodeNumber, audio, server, time, autoplay, autoNext } = params;
+    const { animeId, episodeNumber, audio, server, time, autoplay, autoNext, autoSkipIntro } = params;
     const anilistNum = parseInt(animeId, 10);
     let resolvedAnilistId = !isNaN(anilistNum) && anilistNum > 0 ? anilistNum : 16498;
     let resolvedMalId: number | null = null;
@@ -664,6 +654,7 @@ export class StreamingEngine {
         time,
         autoplay,
         autoNext,
+        autoSkipIntro,
       }).catch(() => [] as StreamSourceOption[])
     );
 

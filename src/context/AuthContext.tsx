@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../lib/supabaseClient';
+import { usePreferences, UserProfileSettings } from './PreferencesContext';
 
 export type AuthStatus = 'INITIALIZING' | 'LOGGED_OUT' | 'LOGGED_IN';
 
@@ -17,6 +18,7 @@ export interface UserProfile {
   displayName: string;
   avatarUrl: string | null;
   role: 'user' | 'moderator' | 'admin';
+  settings?: UserProfileSettings;
   createdAt?: string;
 }
 
@@ -60,6 +62,7 @@ interface AuthContextValue {
     username?: string;
     displayName?: string | null;
     avatarUrl?: string | null;
+    settings?: Partial<UserProfileSettings>;
   }) => Promise<{ success: boolean; error?: string }>;
   signOut: () => Promise<void>;
   getAccessToken: () => Promise<string | null>;
@@ -157,6 +160,7 @@ export function deriveFallbackProfile(authUser: User): UserProfile {
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { applyProfileSettings } = usePreferences();
   const [authState, setAuthState] = useState<AuthStatus>('INITIALIZING');
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -188,9 +192,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               displayName: data.profile.display_name || data.profile.username,
               avatarUrl: data.profile.avatar_url || null,
               role: data.profile.role || 'user',
+              settings: data.profile.settings || undefined,
               createdAt: data.profile.created_at,
             };
             setProfile(p);
+            if (p.settings) {
+              applyProfileSettings(p.settings);
+            }
             return p;
           }
         }
@@ -205,7 +213,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (client) {
             const { data: row } = await client
               .from('profiles')
-              .select('id, username, display_name, avatar_url, role, created_at')
+              .select('id, username, display_name, avatar_url, role, settings, created_at')
               .eq('id', authUser.id)
               .maybeSingle();
 
@@ -216,9 +224,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 displayName: row.display_name || row.username,
                 avatarUrl: row.avatar_url || null,
                 role: (row.role as 'user' | 'moderator' | 'admin') || 'user',
+                settings: (row.settings as UserProfileSettings) || undefined,
                 createdAt: row.created_at,
               };
               setProfile(p);
+              if (p.settings) {
+                applyProfileSettings(p.settings);
+              }
               return p;
             }
           }
@@ -233,7 +245,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return null;
     },
-    []
+    [applyProfileSettings]
   );
 
   const applySessionState = useCallback(
@@ -395,7 +407,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [fetchBackendProfile]);
 
   const updateProfile = useCallback(
-    async (updates: { username?: string; displayName?: string | null; avatarUrl?: string | null }) => {
+    async (updates: {
+      username?: string;
+      displayName?: string | null;
+      avatarUrl?: string | null;
+      settings?: Partial<UserProfileSettings>;
+    }) => {
       const token = await getAccessToken();
       if (!token) {
         openAuthModal('login', undefined, 'Your session has expired. Please sign in again.');
@@ -416,18 +433,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.profile) {
+        const nextSettings = data.profile.settings || updates.settings;
         setProfile({
           id: data.profile.id,
           username: data.profile.username,
           displayName: data.profile.display_name || data.profile.username,
           avatarUrl: data.profile.avatar_url || null,
           role: data.profile.role || 'user',
+          settings: nextSettings,
           createdAt: data.profile.created_at,
         });
+        if (nextSettings) {
+          applyProfileSettings(nextSettings);
+        }
       }
       return { success: true };
     },
-    [getAccessToken, openAuthModal]
+    [getAccessToken, openAuthModal, applyProfileSettings]
   );
 
   const signOut = useCallback(async () => {

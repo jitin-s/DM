@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { prisma } from '../db';
 import { AnimeAggregationService } from './animeAggregationService';
+import { OFFICIAL_HINDI_DUBBED_IDS } from './hindiCatalogService';
 
 const ANILIST_API_URL = process.env.ANILIST_API_URL || 'https://graphql.anilist.co';
 
@@ -413,9 +414,25 @@ export class AniListService {
   }
 
   /**
-   * Fetch Dubbed Anime (Hindi / English spotlight collections)
+   * Fetch Dubbed Anime (Official Hindi verified collection / English spotlight)
    */
   static async getDubbedCollection(language: 'hindi' | 'english', page = 1, perPage = 18): Promise<AniListMedia[]> {
+    if (language === 'hindi') {
+      const gql = `
+        query ($ids: [Int], $page: Int, $perPage: Int) {
+          Page(page: $page, perPage: $perPage) {
+            media(id_in: $ids, type: ANIME, sort: [POPULARITY_DESC], isAdult: false) {
+              ${MEDIA_FIELDS}
+            }
+          }
+        }
+      `;
+      const data = await this.query(gql, { ids: OFFICIAL_HINDI_DUBBED_IDS, page, perPage });
+      const items = data?.Page?.media || [];
+      this.cacheAnimeList(items, { isHindiDubbed: true }).catch(() => {});
+      return items;
+    }
+
     const gql = `
       query ($page: Int, $perPage: Int) {
         Page(page: $page, perPage: $perPage) {
@@ -427,8 +444,7 @@ export class AniListService {
     `;
     const data = await this.query(gql, { page, perPage });
     const items = data?.Page?.media || [];
-    const flags = language === 'hindi' ? { isHindiDubbed: true } : { isEnglishDubbed: true };
-    this.cacheAnimeList(items, flags).catch(() => {});
+    this.cacheAnimeList(items, { isEnglishDubbed: true }).catch(() => {});
     return items;
   }
 

@@ -8,6 +8,51 @@ const VALID_ANIME_ID = /^[a-zA-Z0-9:_-]{1,40}$/;
 const VALID_EPISODE_ID = /^[a-zA-Z0-9:_-]{3,80}$/;
 const VALID_USERNAME = /^[a-zA-Z0-9_]{3,20}$/;
 
+export interface ProfileSettings {
+  autoNext: boolean;
+  autoPlay: boolean;
+  autoSkipIntro: boolean;
+  enableDub: boolean;
+  playOriginalAudio: boolean;
+  titleLanguage: 'en' | 'jp';
+  showCommentsAtHome: boolean;
+  publicWatchlist: boolean;
+  publicActivities: boolean;
+  publicFriendsList: boolean;
+  publicFrames: boolean;
+}
+
+const DEFAULT_PROFILE_SETTINGS: ProfileSettings = {
+  autoNext: true,
+  autoPlay: true,
+  autoSkipIntro: true,
+  enableDub: true,
+  playOriginalAudio: true,
+  titleLanguage: 'en',
+  showCommentsAtHome: false,
+  publicWatchlist: true,
+  publicActivities: true,
+  publicFriendsList: true,
+  publicFrames: true,
+};
+
+function sanitizeProfileSettings(raw: unknown, base: ProfileSettings = DEFAULT_PROFILE_SETTINGS): ProfileSettings {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return {
+    autoNext: typeof src.autoNext === 'boolean' ? src.autoNext : base.autoNext,
+    autoPlay: typeof src.autoPlay === 'boolean' ? src.autoPlay : base.autoPlay,
+    autoSkipIntro: typeof src.autoSkipIntro === 'boolean' ? src.autoSkipIntro : base.autoSkipIntro,
+    enableDub: typeof src.enableDub === 'boolean' ? src.enableDub : base.enableDub,
+    playOriginalAudio: typeof src.playOriginalAudio === 'boolean' ? src.playOriginalAudio : base.playOriginalAudio,
+    titleLanguage: src.titleLanguage === 'jp' ? 'jp' : src.titleLanguage === 'en' ? 'en' : base.titleLanguage,
+    showCommentsAtHome: typeof src.showCommentsAtHome === 'boolean' ? src.showCommentsAtHome : base.showCommentsAtHome,
+    publicWatchlist: typeof src.publicWatchlist === 'boolean' ? src.publicWatchlist : base.publicWatchlist,
+    publicActivities: typeof src.publicActivities === 'boolean' ? src.publicActivities : base.publicActivities,
+    publicFriendsList: typeof src.publicFriendsList === 'boolean' ? src.publicFriendsList : base.publicFriendsList,
+    publicFrames: typeof src.publicFrames === 'boolean' ? src.publicFrames : base.publicFrames,
+  };
+}
+
 // ============================================================================
 // Account-Based (UUID) Anti-Spam Rate Limiting — ZERO IP usage anywhere
 // ============================================================================
@@ -162,13 +207,26 @@ async function requireModerator(req: Request, res: Response, next: NextFunction)
 
 async function ensureProfileExists(user: any) {
   const admin = SupabaseService.getAdminClient();
-  const { data: existing } = await admin
+  let existingRes = await admin
     .from('profiles')
-    .select('id, username, display_name, avatar_url, role, created_at')
+    .select('id, username, display_name, avatar_url, role, settings, created_at')
     .eq('id', user.id)
     .maybeSingle();
 
-  if (existing) return existing;
+  if (existingRes.error && existingRes.error.message?.includes('settings')) {
+    existingRes = await admin
+      .from('profiles')
+      .select('id, username, display_name, avatar_url, role, created_at')
+      .eq('id', user.id)
+      .maybeSingle() as any;
+  }
+
+  if (existingRes.data) {
+    return {
+      ...existingRes.data,
+      settings: sanitizeProfileSettings((existingRes.data as any).settings),
+    };
+  }
 
   const meta = user.user_metadata || {};
   const rawDisplay =
@@ -190,7 +248,7 @@ async function ensureProfileExists(user: any) {
   const candidateUsername = `${safeSlug}_${uniqueSuffix}`.slice(0, 20);
   const avatarUrl = meta.avatar_url || meta.picture || null;
 
-  const { data: created } = await admin
+  let createdRes = await admin
     .from('profiles')
     .upsert(
       {
@@ -201,10 +259,28 @@ async function ensureProfileExists(user: any) {
       },
       { onConflict: 'id' }
     )
-    .select('id, username, display_name, avatar_url, role, created_at')
+    .select('id, username, display_name, avatar_url, role, settings, created_at')
     .single();
 
-  return created;
+  if (createdRes.error && createdRes.error.message?.includes('settings')) {
+    createdRes = await admin
+      .from('profiles')
+      .upsert(
+        {
+          id: user.id,
+          username: candidateUsername,
+          display_name: rawDisplay,
+          avatar_url: avatarUrl,
+        },
+        { onConflict: 'id' }
+      )
+      .select('id, username, display_name, avatar_url, role, created_at')
+      .single() as any;
+  }
+
+  return createdRes.data
+    ? { ...createdRes.data, settings: sanitizeProfileSettings((createdRes.data as any).settings) }
+    : null;
 }
 
 // ============================================================================
@@ -239,7 +315,7 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
   }
   try {
     const user = (req as any).supabaseUser;
-    await ensureProfileExists(user);
+    const currentProfile = await ensureProfileExists(user);
 
     const updates: Record<string, any> = {};
     if (req.body.username !== undefined) {
@@ -271,20 +347,45 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
       updates.avatar_url = avatarRaw || null;
     }
 
+    if (req.body.settings !== undefined && typeof req.body.settings === 'object' && req.body.settings !== null) {
+      updates.settings = sanitizeProfileSettings(req.body.settings, currentProfile?.settings || DEFAULT_PROFILE_SETTINGS);
+    }
+
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ success: false, error: 'No valid profile fields provided.' });
     }
 
     const admin = SupabaseService.getAdminClient();
-    const { data, error } = await admin
+    let updateRes = await admin
       .from('profiles')
       .update(updates)
       .eq('id', user.id)
-      .select('id, username, display_name, avatar_url, role, created_at')
+      .select('id, username, display_name, avatar_url, role, settings, created_at')
       .single();
 
-    if (error) {
-      if (error.code === '23505') {
+    if (updateRes.error && updateRes.error.message?.includes('settings')) {
+      const fallbackUpdates = { ...updates };
+      delete fallbackUpdates.settings;
+      if (Object.keys(fallbackUpdates).length > 0) {
+        updateRes = await admin
+          .from('profiles')
+          .update(fallbackUpdates)
+          .eq('id', user.id)
+          .select('id, username, display_name, avatar_url, role, created_at')
+          .single() as any;
+      } else {
+        return res.json({
+          success: true,
+          profile: {
+            ...currentProfile,
+            settings: updates.settings || DEFAULT_PROFILE_SETTINGS,
+          },
+        });
+      }
+    }
+
+    if (updateRes.error) {
+      if (updateRes.error.code === '23505') {
         return res.status(409).json({
           success: false,
           code: 'USERNAME_TAKEN',
@@ -294,7 +395,13 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
       return res.status(400).json({ success: false, error: 'Could not update profile.' });
     }
 
-    return res.json({ success: true, profile: data });
+    return res.json({
+      success: true,
+      profile: {
+        ...updateRes.data,
+        settings: sanitizeProfileSettings((updateRes.data as any)?.settings || updates.settings),
+      },
+    });
   } catch (err: any) {
     console.warn('[Community] Profile update error:', err?.message);
     return res.status(500).json({ success: false, error: 'Profile update failed.' });
@@ -910,6 +1017,36 @@ communityRouter.post('/comments/:commentId/vote', requireAuth, interactionLimite
   } catch (err: any) {
     console.warn('[Community] Vote error:', err?.message);
     return res.status(500).json({ success: false, error: 'Failed to update vote.' });
+  }
+});
+
+// ============================================================================
+// Recent Public Comments Feed (Used ONLY on HomePage when user enables Show comments at home)
+// ============================================================================
+communityRouter.get('/recent', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'public, max-age=60');
+  if (!SupabaseService.isConfigured()) {
+    return res.json({ comments: [] });
+  }
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit || '8'), 10) || 8, 1), 16);
+  try {
+    const admin = SupabaseService.getAdminClient();
+    const { data, error } = await admin.rpc('get_recent_public_comments', { p_limit: limit });
+    if (error) throw error;
+
+    const comments = (Array.isArray(data) ? data : []).map((r: any) => ({
+      id: Number(r.id),
+      animeId: r.anime_id,
+      episodeId: r.episode_id || null,
+      content: r.content,
+      createdAt: r.created_at,
+      username: r.username,
+      displayName: r.display_name || r.username,
+      avatarUrl: r.avatar_url || null,
+    }));
+    return res.json({ comments });
+  } catch {
+    return res.json({ comments: [] });
   }
 });
 

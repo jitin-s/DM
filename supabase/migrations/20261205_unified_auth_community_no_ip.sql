@@ -22,13 +22,13 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   display_name VARCHAR(40) CHECK (display_name IS NULL OR char_length(btrim(display_name)) <= 40),
   avatar_url TEXT CHECK (avatar_url IS NULL OR char_length(avatar_url) <= 500),
   role VARCHAR(16) NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'moderator', 'admin')),
+  settings JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_username_lower
   ON public.profiles (LOWER(username));
 
--- Upgrade column constraints safely if migrating from an earlier table shape
 DO $$
 BEGIN
   IF EXISTS (
@@ -36,6 +36,13 @@ BEGIN
     WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'display_name' AND is_nullable = 'NO'
   ) THEN
     ALTER TABLE public.profiles ALTER COLUMN display_name DROP NOT NULL;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'settings'
+  ) THEN
+    ALTER TABLE public.profiles ADD COLUMN settings JSONB NOT NULL DEFAULT '{}'::jsonb;
   END IF;
 END $$;
 
@@ -848,5 +855,47 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_episode_rating_stats(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_episode_rating_stats(TEXT) TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.get_recent_public_comments(
+  p_limit INT DEFAULT 8
+)
+RETURNS TABLE (
+  id BIGINT,
+  anime_id VARCHAR(40),
+  episode_id VARCHAR(80),
+  content VARCHAR(1000),
+  created_at TIMESTAMPTZ,
+  username VARCHAR(20),
+  display_name VARCHAR(40),
+  avatar_url TEXT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_limit INT := LEAST(GREATEST(COALESCE(p_limit, 8), 1), 20);
+BEGIN
+  RETURN QUERY
+  SELECT
+    c.id,
+    c.anime_id,
+    c.episode_id,
+    c.content,
+    c.created_at,
+    p.username,
+    COALESCE(p.display_name, p.username) AS display_name,
+    p.avatar_url
+  FROM public.comments c
+  INNER JOIN public.profiles p ON p.id = c.user_id
+  WHERE COALESCE((p.settings->>'publicActivities')::BOOLEAN, TRUE) = TRUE
+  ORDER BY c.created_at DESC, c.id DESC
+  LIMIT v_limit;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_recent_public_comments(INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_recent_public_comments(INT) TO anon, authenticated, service_role;
 
 NOTIFY pgrst, 'reload schema';
