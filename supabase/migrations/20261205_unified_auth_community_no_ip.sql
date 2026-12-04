@@ -418,6 +418,43 @@ CREATE TRIGGER trg_validate_comment_write
   EXECUTE FUNCTION public.validate_comment_write();
 
 -- ============================================================================
+-- Schema, Table, & Sequence Grants (ensures service_role/auth never hit 42501)
+-- ============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+REVOKE ALL ON TABLE public.profiles FROM PUBLIC;
+GRANT SELECT ON TABLE public.profiles TO anon, authenticated;
+GRANT INSERT, UPDATE ON TABLE public.profiles TO authenticated;
+GRANT ALL ON TABLE public.profiles TO service_role;
+
+REVOKE ALL ON TABLE public.comments FROM PUBLIC;
+GRANT SELECT ON TABLE public.comments TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON TABLE public.comments TO authenticated;
+GRANT ALL ON TABLE public.comments TO service_role;
+
+REVOKE ALL ON TABLE public.comment_votes FROM PUBLIC;
+GRANT SELECT ON TABLE public.comment_votes TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON TABLE public.comment_votes TO authenticated;
+GRANT ALL ON TABLE public.comment_votes TO service_role;
+
+REVOKE ALL ON TABLE public.anime_reactions FROM PUBLIC;
+GRANT SELECT ON TABLE public.anime_reactions TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON TABLE public.anime_reactions TO authenticated;
+GRANT ALL ON TABLE public.anime_reactions TO service_role;
+
+REVOKE ALL ON TABLE public.episode_reactions FROM PUBLIC;
+GRANT SELECT ON TABLE public.episode_reactions TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON TABLE public.episode_reactions TO authenticated;
+GRANT ALL ON TABLE public.episode_reactions TO service_role;
+
+REVOKE ALL ON TABLE public.comment_reports FROM PUBLIC;
+GRANT SELECT, INSERT ON TABLE public.comment_reports TO authenticated;
+GRANT UPDATE, DELETE ON TABLE public.comment_reports TO authenticated;
+GRANT ALL ON TABLE public.comment_reports TO service_role;
+
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+
+-- ============================================================================
 -- Row Level Security (RLS) on Every Table
 -- ============================================================================
 
@@ -626,6 +663,7 @@ CREATE POLICY "Only moderators can delete reports"
 -- ============================================================================
 
 DROP FUNCTION IF EXISTS public.get_anime_comments_page(TEXT, TEXT, INT, INT, BIGINT, UUID);
+DROP FUNCTION IF EXISTS public.get_anime_comments_page(TEXT, TEXT, TEXT, INT, INT, BIGINT, UUID);
 CREATE OR REPLACE FUNCTION public.get_anime_comments_page(
   p_anime_id TEXT,
   p_episode_id TEXT DEFAULT NULL,
@@ -637,18 +675,18 @@ CREATE OR REPLACE FUNCTION public.get_anime_comments_page(
 )
 RETURNS TABLE (
   id BIGINT,
-  anime_id VARCHAR(40),
-  episode_id VARCHAR(80),
+  anime_id TEXT,
+  episode_id TEXT,
   user_id UUID,
   parent_id BIGINT,
-  content VARCHAR(1000),
+  content TEXT,
   is_edited BOOLEAN,
   created_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ,
-  username VARCHAR(20),
-  display_name VARCHAR(40),
+  username TEXT,
+  display_name TEXT,
   avatar_url TEXT,
-  user_role VARCHAR(16),
+  user_role TEXT,
   like_count BIGINT,
   dislike_count BIGINT,
   reply_count BIGINT,
@@ -710,19 +748,19 @@ BEGIN
       AND cr.comment_id IN (SELECT bc.id FROM base_comments bc)
   )
   SELECT
-    bc.id,
-    bc.anime_id,
-    bc.episode_id,
-    bc.user_id,
-    bc.parent_id,
-    bc.content,
+    bc.id::BIGINT,
+    bc.anime_id::TEXT,
+    bc.episode_id::TEXT,
+    bc.user_id::UUID,
+    bc.parent_id::BIGINT,
+    bc.content::TEXT,
     (bc.updated_at > bc.created_at + INTERVAL '1 second') AS is_edited,
-    bc.created_at,
-    bc.updated_at,
-    p.username,
-    COALESCE(p.display_name, p.username) AS display_name,
-    p.avatar_url,
-    p.role AS user_role,
+    bc.created_at::TIMESTAMPTZ,
+    bc.updated_at::TIMESTAMPTZ,
+    p.username::TEXT,
+    COALESCE(p.display_name, p.username)::TEXT AS display_name,
+    p.avatar_url::TEXT,
+    p.role::TEXT AS user_role,
     COALESCE(va.likes, 0)::BIGINT AS like_count,
     COALESCE(va.dislikes, 0)::BIGINT AS dislike_count,
     COALESCE(ra.replies, 0)::BIGINT AS reply_count,
@@ -856,17 +894,18 @@ $$;
 REVOKE ALL ON FUNCTION public.get_episode_rating_stats(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_episode_rating_stats(TEXT) TO anon, authenticated, service_role;
 
+DROP FUNCTION IF EXISTS public.get_recent_public_comments(INT);
 CREATE OR REPLACE FUNCTION public.get_recent_public_comments(
   p_limit INT DEFAULT 8
 )
 RETURNS TABLE (
   id BIGINT,
-  anime_id VARCHAR(40),
-  episode_id VARCHAR(80),
-  content VARCHAR(1000),
+  anime_id TEXT,
+  episode_id TEXT,
+  content TEXT,
   created_at TIMESTAMPTZ,
-  username VARCHAR(20),
-  display_name VARCHAR(40),
+  username TEXT,
+  display_name TEXT,
   avatar_url TEXT
 )
 LANGUAGE plpgsql
@@ -879,14 +918,14 @@ DECLARE
 BEGIN
   RETURN QUERY
   SELECT
-    c.id,
-    c.anime_id,
-    c.episode_id,
-    c.content,
-    c.created_at,
-    p.username,
-    COALESCE(p.display_name, p.username) AS display_name,
-    p.avatar_url
+    c.id::BIGINT,
+    c.anime_id::TEXT,
+    c.episode_id::TEXT,
+    c.content::TEXT,
+    c.created_at::TIMESTAMPTZ,
+    p.username::TEXT,
+    COALESCE(p.display_name, p.username)::TEXT AS display_name,
+    p.avatar_url::TEXT
   FROM public.comments c
   INNER JOIN public.profiles p ON p.id = c.user_id
   WHERE COALESCE((p.settings->>'publicActivities')::BOOLEAN, TRUE) = TRUE

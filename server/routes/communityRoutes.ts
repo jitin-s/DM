@@ -590,6 +590,151 @@ communityRouter.post('/episodes/:episodeId/reactions', requireAuth, interactionL
 // ============================================================================
 // Comments & Replies Helpers (Strictly Isolated Anime vs Episode Scopes)
 // ============================================================================
+async function fetchCommentsPageFallback(params: {
+  animeId: string;
+  episodeId: string | null;
+  sort: 'newest' | 'most_liked';
+  limit: number;
+  offset: number;
+  parentId: number | null;
+  viewerId: string | null;
+}) {
+  const admin = SupabaseService.getAdminClient();
+  let query = admin
+    .from('comments')
+    .select('id, anime_id, episode_id, user_id, parent_id, content, created_at, updated_at', { count: 'exact' });
+
+  if (params.parentId !== null) {
+    query = query.eq('parent_id', params.parentId).eq('anime_id', params.animeId);
+    query = params.episodeId === null ? query.is('episode_id', null) : query.eq('episode_id', params.episodeId);
+    query = query.order('created_at', { ascending: true }).order('id', { ascending: true });
+    query = query.range(params.offset, params.offset + params.limit - 1);
+  } else {
+    query = query.is('parent_id', null);
+    if (params.episodeId === null) {
+      query = query.eq('anime_id', params.animeId).is('episode_id', null);
+    } else {
+      query = query.eq('episode_id', params.episodeId);
+    }
+    query = query.order('created_at', { ascending: false }).order('id', { ascending: false });
+    if (params.sort === 'newest') {
+      query = query.range(params.offset, params.offset + params.limit - 1);
+    } else {
+      // Bounded cap for fallback most_liked sorting before slicing
+      query = query.limit(200);
+    }
+  }
+
+  const { data: commentRows, error: commentsError, count } = await query;
+  if (commentsError) throw commentsError;
+
+  const rawRows = Array.isArray(commentRows) ? commentRows : [];
+  if (rawRows.length === 0) {
+    return { comments: [], totalCount: Number(count || 0), hasMore: false };
+  }
+
+  const allIds = rawRows.map((r: any) => Number(r.id));
+  const { data: voteRows } = await admin
+    .from('comment_votes')
+    .select('comment_id, user_id, vote')
+    .in('comment_id', allIds);
+
+  const voteMap = new Map<number, { likes: number; dislikes: number; myVote: 1 | -1 | 0 }>();
+  for (const v of voteRows || []) {
+    const cid = Number((v as any).comment_id);
+    const entry = voteMap.get(cid) || { likes: 0, dislikes: 0, myVote: 0 };
+    const val = Number((v as any).vote);
+    if (val === 1) entry.likes += 1;
+    if (val === -1) entry.dislikes += 1;
+    if (params.viewerId && (v as any).user_id === params.viewerId && (val === 1 || val === -1)) {
+      entry.myVote = val as 1 | -1;
+    }
+    voteMap.set(cid, entry);
+  }
+
+  let pageRows = rawRows;
+  let totalCount = Number(count || rawRows.length);
+  if (params.parentId === null && params.sort === 'most_liked') {
+    pageRows = [...rawRows]
+      .sort((a: any, b: any) => {
+        const va = voteMap.get(Number(a.id)) || { likes: 0, dislikes: 0, myVote: 0 };
+        const vb = voteMap.get(Number(b.id)) || { likes: 0, dislikes: 0, myVote: 0 };
+        const scoreDiff = vb.likes - vb.dislikes - (va.likes - va.dislikes);
+        if (scoreDiff !== 0) return scoreDiff;
+        if (vb.likes !== va.likes) return vb.likes - va.likes;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      })
+      .slice(params.offset, params.offset + params.limit);
+  }
+
+  const pageIds = pageRows.map((r: any) => Number(r.id));
+  const userIds = Array.from(new Set(pageRows.map((r: any) => r.user_id).filter(Boolean)));
+
+  const [{ data: profileRows }, { data: replyRows }, reportResult] = await Promise.all([
+    userIds.length > 0
+      ? admin.from('profiles').select('id, username, display_name, avatar_url, role').in('id', userIds)
+      : Promise.resolve({ data: [] as any[] }),
+    pageIds.length > 0
+      ? admin.from('comments').select('parent_id').in('parent_id', pageIds)
+      : Promise.resolve({ data: [] as any[] }),
+    params.viewerId && pageIds.length > 0
+      ? admin.from('comment_reports').select('comment_id').eq('reporter_id', params.viewerId).in('comment_id', pageIds)
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+
+  const profileMap = new Map<string, any>();
+  for (const p of profileRows || []) {
+    profileMap.set(String((p as any).id), p);
+  }
+
+  const replyMap = new Map<number, number>();
+  for (const rr of replyRows || []) {
+    const pid = Number((rr as any).parent_id);
+    if (pid) replyMap.set(pid, (replyMap.get(pid) || 0) + 1);
+  }
+
+  const reportedSet = new Set<number>(
+    ((reportResult as any)?.data || []).map((r: any) => Number(r.comment_id))
+  );
+
+  const comments = pageRows.map((r: any) => {
+    const cid = Number(r.id);
+    const p = profileMap.get(String(r.user_id));
+    const votes = voteMap.get(cid) || { likes: 0, dislikes: 0, myVote: 0 };
+    const createdMs = new Date(r.created_at).getTime();
+    const updatedMs = new Date(r.updated_at || r.created_at).getTime();
+    return {
+      id: cid,
+      animeId: r.anime_id,
+      episodeId: r.episode_id || null,
+      userId: r.user_id,
+      parentId: r.parent_id ? Number(r.parent_id) : null,
+      content: r.content,
+      isEdited: updatedMs > createdMs + 1000,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at || r.created_at,
+      author: {
+        id: r.user_id,
+        username: p?.username || 'user',
+        displayName: p?.display_name || p?.username || 'User',
+        avatarUrl: p?.avatar_url || null,
+        role: p?.role || 'user',
+      },
+      likeCount: votes.likes,
+      dislikeCount: votes.dislikes,
+      replyCount: replyMap.get(cid) || 0,
+      userVote: votes.myVote,
+      userReported: reportedSet.has(cid),
+    };
+  });
+
+  return {
+    comments,
+    totalCount,
+    hasMore: params.offset + comments.length < totalCount,
+  };
+}
+
 async function fetchCommentsPage(params: {
   animeId: string;
   episodeId: string | null;
@@ -610,7 +755,10 @@ async function fetchCommentsPage(params: {
     p_viewer_id: params.viewerId,
   });
 
-  if (error) throw error;
+  if (error) {
+    console.warn('[Community] get_anime_comments_page RPC fallback triggered:', error.code, error.message);
+    return fetchCommentsPageFallback(params);
+  }
 
   const rows = Array.isArray(data) ? data : [];
   const totalCount = rows.length > 0 ? Number(rows[0].total_count || rows.length) : 0;
