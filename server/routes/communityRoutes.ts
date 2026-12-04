@@ -3,6 +3,7 @@ import { SupabaseService } from '../services/supabaseService';
 import { sanitizeString } from '../middleware/security';
 import {
   isVerifiedPrivilegedGoogleUser,
+  isVerifiedPremiumGoogleUser,
   PRIVILEGED_PREMIUM_TIER,
   VALID_AVATAR_FRAMES,
 } from '../services/privilegedAccessService';
@@ -255,7 +256,8 @@ async function requireModerator(req: Request, res: Response, next: NextFunction)
 
 async function ensureProfileExists(user: any) {
   const admin = SupabaseService.getAdminClient();
-  const isPrivilegedGoogle = isVerifiedPrivilegedGoogleUser(user);
+  const isAdminGoogle = isVerifiedPrivilegedGoogleUser(user);
+  const isPremiumGoogle = isVerifiedPremiumGoogleUser(user);
 
   let existingRes = await admin
     .from('profiles')
@@ -273,13 +275,14 @@ async function ensureProfileExists(user: any) {
 
   if (existingRes.data) {
     const row = existingRes.data as any;
-    const expectedRole = isPrivilegedGoogle ? 'admin' : row.role;
-    const expectedPremium = isPrivilegedGoogle;
-    const expectedTier = isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null;
+    const expectedRole = isAdminGoogle ? 'admin' : row.role;
+    const expectedPremium = isPremiumGoogle;
+    const expectedTier = isPremiumGoogle ? PRIVILEGED_PREMIUM_TIER : null;
 
     if (
-      (isPrivilegedGoogle && (row.role !== 'admin' || row.is_premium !== true || row.premium_tier !== PRIVILEGED_PREMIUM_TIER)) ||
-      (!isPrivilegedGoogle && row.is_premium === true)
+      (isAdminGoogle && row.role !== 'admin') ||
+      row.is_premium !== expectedPremium ||
+      row.premium_tier !== expectedTier
     ) {
       await admin
         .from('profiles')
@@ -295,14 +298,14 @@ async function ensureProfileExists(user: any) {
         );
     }
 
-    const sanitizedSettings = sanitizeProfileSettings(row.settings, DEFAULT_PROFILE_SETTINGS, isPrivilegedGoogle);
+    const sanitizedSettings = sanitizeProfileSettings(row.settings, DEFAULT_PROFILE_SETTINGS, isPremiumGoogle);
     return {
       id: row.id,
       username: row.username,
       display_name: row.display_name,
       avatar_url: row.avatar_url,
       role: expectedRole,
-      is_premium: isPrivilegedGoogle,
+      is_premium: isPremiumGoogle,
       premium_tier: expectedTier,
       settings: sanitizedSettings,
       created_at: row.created_at,
@@ -337,8 +340,8 @@ async function ensureProfileExists(user: any) {
   const uniqueSuffix = String(user.id).replace(/-/g, '').slice(0, 6);
   const candidateUsername = `${safeSlug}_${uniqueSuffix}`.slice(0, 20);
   const avatarUrl = meta.avatar_url || meta.picture || null;
-  const initialRole = isPrivilegedGoogle ? 'admin' : 'user';
-  const initialTier = isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null;
+  const initialRole = isAdminGoogle ? 'admin' : 'user';
+  const initialTier = isPremiumGoogle ? PRIVILEGED_PREMIUM_TIER : null;
 
   let createdRes = await admin
     .from('profiles')
@@ -349,7 +352,7 @@ async function ensureProfileExists(user: any) {
         display_name: rawDisplay,
         avatar_url: avatarUrl,
         role: initialRole,
-        is_premium: isPrivilegedGoogle,
+        is_premium: isPremiumGoogle,
         premium_tier: initialTier,
       },
       { onConflict: 'id' }
@@ -381,10 +384,10 @@ async function ensureProfileExists(user: any) {
     username: row.username,
     display_name: row.display_name,
     avatar_url: row.avatar_url,
-    role: isPrivilegedGoogle ? 'admin' : row.role,
-    is_premium: isPrivilegedGoogle,
+    role: isAdminGoogle ? 'admin' : row.role,
+    is_premium: isPremiumGoogle,
     premium_tier: initialTier,
-    settings: sanitizeProfileSettings(row.settings, DEFAULT_PROFILE_SETTINGS, isPrivilegedGoogle),
+    settings: sanitizeProfileSettings(row.settings, DEFAULT_PROFILE_SETTINGS, isPremiumGoogle),
     created_at: row.created_at,
   };
 }
@@ -453,12 +456,13 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
       updates.avatar_url = avatarRaw || null;
     }
 
-    const isPrivilegedGoogle = isVerifiedPrivilegedGoogleUser(user);
+    const isAdminGoogle = isVerifiedPrivilegedGoogleUser(user);
+    const isPremiumGoogle = isVerifiedPremiumGoogleUser(user);
     if (req.body.settings !== undefined && typeof req.body.settings === 'object' && req.body.settings !== null) {
       updates.settings = sanitizeProfileSettings(
         req.body.settings,
         currentProfile?.settings || DEFAULT_PROFILE_SETTINGS,
-        isPrivilegedGoogle
+        isPremiumGoogle
       );
     }
 
@@ -491,8 +495,8 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
           success: true,
           profile: {
             ...currentProfile,
-            is_premium: isPrivilegedGoogle,
-            premium_tier: isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null,
+            is_premium: isPremiumGoogle,
+            premium_tier: isPremiumGoogle ? PRIVILEGED_PREMIUM_TIER : null,
             settings: updates.settings || DEFAULT_PROFILE_SETTINGS,
           },
         });
@@ -514,13 +518,13 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
       success: true,
       profile: {
         ...updateRes.data,
-        role: isPrivilegedGoogle ? 'admin' : (updateRes.data as any)?.role,
-        is_premium: isPrivilegedGoogle,
-        premium_tier: isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null,
+        role: isAdminGoogle ? 'admin' : (updateRes.data as any)?.role,
+        is_premium: isPremiumGoogle,
+        premium_tier: isPremiumGoogle ? PRIVILEGED_PREMIUM_TIER : null,
         settings: sanitizeProfileSettings(
           (updateRes.data as any)?.settings || updates.settings,
           DEFAULT_PROFILE_SETTINGS,
-          isPrivilegedGoogle
+          isPremiumGoogle
         ),
       },
     });

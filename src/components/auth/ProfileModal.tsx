@@ -242,7 +242,13 @@ export const ProfileModal: React.FC = () => {
                 Your Google-verified DevilMotion Royal VIP Sanctuary is active — 100% ad-free streaming across all platforms, enhanced cinema controls, extended history, and exclusive frames.
               </p>
               <div className="flex flex-wrap gap-1.5 pt-0.5">
-                {['100% Ad-Free', 'Exclusive Avatar Frames', 'Cinema Focus Mode', '100 History Slots', 'Admin Stewardship'].map(perk => (
+                {[
+                  '100% Ad-Free',
+                  'Exclusive Avatar Frames',
+                  'Cinema Focus Mode',
+                  '100 History Slots',
+                  ...(isAdmin ? ['Admin Stewardship'] : ['Priority VIP Stream']),
+                ].map(perk => (
                   <span
                     key={perk}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/35 border border-amber-400/25 text-[10px] font-semibold text-amber-200"

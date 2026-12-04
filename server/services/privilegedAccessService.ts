@@ -1,13 +1,18 @@
 import crypto from 'crypto';
 
 /**
- * SHA-256 digests of normalized (lowercased, trimmed) Google emails granted
- * DevilMotion Royal VIP + Administrator privileges. Stored as irreversible digests
- * so plaintext admin emails are never exposed in bundles, logs, or responses.
+ * SHA-256 digests of normalized (lowercased, trimmed) Google emails.
+ * Admin accounts receive BOTH Administrator role AND Royal VIP privileges.
+ * Premium accounts receive ALL Royal VIP features (100% ad-free, frames, cinema perks)
+ * without Administrator elevation. Stored strictly as irreversible digests.
  */
-const DEFAULT_PRIVILEGED_EMAIL_HASHES = new Set<string>([
+const DEFAULT_ADMIN_EMAIL_HASHES = new Set<string>([
   '429aba9735427d06353168a941a2b63996be7204cfa524a5da467f432eccb0d1',
   'ed413f209a92a72b9273ce4230072e94bca68c466c8985286a77cfc818f6e860',
+]);
+
+const DEFAULT_VIP_ONLY_EMAIL_HASHES = new Set<string>([
+  '7acad89c1c17bcb02934f7c979399a05c26b093db4422543b550adaeff326786',
 ]);
 
 export function hashNormalizedEmail(email?: string | null): string {
@@ -16,11 +21,11 @@ export function hashNormalizedEmail(email?: string | null): string {
   return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex');
 }
 
-function getPrivilegedEmailHashes(): Set<string> {
+function getAdminEmailHashes(): Set<string> {
   const extraRaw = String(process.env.DEVILMOTION_PRIVILEGED_GOOGLE_EMAILS || '').trim();
-  if (!extraRaw) return DEFAULT_PRIVILEGED_EMAIL_HASHES;
+  if (!extraRaw) return DEFAULT_ADMIN_EMAIL_HASHES;
 
-  const combined = new Set<string>(DEFAULT_PRIVILEGED_EMAIL_HASHES);
+  const combined = new Set<string>(DEFAULT_ADMIN_EMAIL_HASHES);
   for (const part of extraRaw.split(',')) {
     const digest = hashNormalizedEmail(part);
     if (digest) combined.add(digest);
@@ -28,27 +33,37 @@ function getPrivilegedEmailHashes(): Set<string> {
   return combined;
 }
 
+function getPremiumEmailHashes(): Set<string> {
+  const combined = new Set<string>([
+    ...getAdminEmailHashes(),
+    ...DEFAULT_VIP_ONLY_EMAIL_HASHES,
+  ]);
+  const extraVipRaw = String(process.env.DEVILMOTION_PREMIUM_GOOGLE_EMAILS || '').trim();
+  if (extraVipRaw) {
+    for (const part of extraVipRaw.split(',')) {
+      const digest = hashNormalizedEmail(part);
+      if (digest) combined.add(digest);
+    }
+  }
+  return combined;
+}
+
 /**
- * Checks whether an email matches the server-side privileged digest allowlist.
- * Used strictly on the server (e.g. blocking manual/legacy password registration).
+ * Checks whether an email matches any protected Admin or Royal VIP digest allowlist.
+ * Used strictly server-side (e.g. blocking manual/legacy password registration).
  */
 export function isPrivilegedEmailAddress(email?: string | null): boolean {
   const digest = hashNormalizedEmail(email);
   if (!digest) return false;
-  return getPrivilegedEmailHashes().has(digest);
+  return getPremiumEmailHashes().has(digest);
 }
 
-/**
- * Strictly verifies that a Supabase Auth user holds a confirmed Google OAuth
- * identity matching one of the privileged email digests.
- * Rejects unverified emails, email/password accounts without verified Google OAuth,
- * and client-supplied user_metadata claims.
- */
-export function isVerifiedPrivilegedGoogleUser(supabaseUser: any): boolean {
+function verifyConfirmedGoogleEmailAgainstSet(supabaseUser: any, allowedHashes: Set<string>): boolean {
   if (!supabaseUser?.id || !supabaseUser?.email) return false;
 
   const userEmail = String(supabaseUser.email).trim().toLowerCase();
-  if (!userEmail || !isPrivilegedEmailAddress(userEmail)) {
+  const userDigest = hashNormalizedEmail(userEmail);
+  if (!userDigest || !allowedHashes.has(userDigest)) {
     return false;
   }
 
@@ -65,14 +80,14 @@ export function isVerifiedPrivilegedGoogleUser(supabaseUser: any): boolean {
     const idData = identity.identity_data || {};
     const googleEmail = String(idData.email || userEmail).trim().toLowerCase();
     const googleVerified = idData.email_verified !== false && idData.email_verified !== 'false';
-    return googleVerified && googleEmail === userEmail && isPrivilegedEmailAddress(googleEmail);
+    const googleDigest = hashNormalizedEmail(googleEmail);
+    return googleVerified && googleEmail === userEmail && allowedHashes.has(googleDigest);
   });
 
   if (hasVerifiedGoogleIdentity) {
     return true;
   }
 
-  // Secondary check if identities array wasn't hydrated: require verified Google app_metadata provider
   const appMeta = supabaseUser.app_metadata || {};
   const providers = Array.isArray(appMeta.providers)
     ? appMeta.providers.map((p: any) => String(p).toLowerCase())
@@ -80,6 +95,22 @@ export function isVerifiedPrivilegedGoogleUser(supabaseUser: any): boolean {
   const primaryProvider = String(appMeta.provider || '').toLowerCase();
 
   return identities.length === 0 && (primaryProvider === 'google' || providers.includes('google'));
+}
+
+/**
+ * Strictly verifies that a Supabase Auth user holds a confirmed Google OAuth
+ * identity belonging to an Administrator account.
+ */
+export function isVerifiedPrivilegedGoogleUser(supabaseUser: any): boolean {
+  return verifyConfirmedGoogleEmailAgainstSet(supabaseUser, getAdminEmailHashes());
+}
+
+/**
+ * Strictly verifies that a Supabase Auth user holds a confirmed Google OAuth
+ * identity belonging to any Royal VIP Premium account (Admin + VIP-only accounts).
+ */
+export function isVerifiedPremiumGoogleUser(supabaseUser: any): boolean {
+  return verifyConfirmedGoogleEmailAgainstSet(supabaseUser, getPremiumEmailHashes());
 }
 
 export const PRIVILEGED_PREMIUM_TIER = 'royal_vip';

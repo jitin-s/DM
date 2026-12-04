@@ -296,34 +296,52 @@ var SupabaseService = class {
 
 // server/services/privilegedAccessService.ts
 import crypto from "crypto";
-var DEFAULT_PRIVILEGED_EMAIL_HASHES = /* @__PURE__ */ new Set([
+var DEFAULT_ADMIN_EMAIL_HASHES = /* @__PURE__ */ new Set([
   "429aba9735427d06353168a941a2b63996be7204cfa524a5da467f432eccb0d1",
   "ed413f209a92a72b9273ce4230072e94bca68c466c8985286a77cfc818f6e860"
+]);
+var DEFAULT_VIP_ONLY_EMAIL_HASHES = /* @__PURE__ */ new Set([
+  "7acad89c1c17bcb02934f7c979399a05c26b093db4422543b550adaeff326786"
 ]);
 function hashNormalizedEmail(email) {
   const normalized = String(email || "").trim().toLowerCase();
   if (!normalized) return "";
   return crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
 }
-function getPrivilegedEmailHashes() {
+function getAdminEmailHashes() {
   const extraRaw = String(process.env.DEVILMOTION_PRIVILEGED_GOOGLE_EMAILS || "").trim();
-  if (!extraRaw) return DEFAULT_PRIVILEGED_EMAIL_HASHES;
-  const combined = new Set(DEFAULT_PRIVILEGED_EMAIL_HASHES);
+  if (!extraRaw) return DEFAULT_ADMIN_EMAIL_HASHES;
+  const combined = new Set(DEFAULT_ADMIN_EMAIL_HASHES);
   for (const part of extraRaw.split(",")) {
     const digest = hashNormalizedEmail(part);
     if (digest) combined.add(digest);
   }
   return combined;
 }
+function getPremiumEmailHashes() {
+  const combined = /* @__PURE__ */ new Set([
+    ...getAdminEmailHashes(),
+    ...DEFAULT_VIP_ONLY_EMAIL_HASHES
+  ]);
+  const extraVipRaw = String(process.env.DEVILMOTION_PREMIUM_GOOGLE_EMAILS || "").trim();
+  if (extraVipRaw) {
+    for (const part of extraVipRaw.split(",")) {
+      const digest = hashNormalizedEmail(part);
+      if (digest) combined.add(digest);
+    }
+  }
+  return combined;
+}
 function isPrivilegedEmailAddress(email) {
   const digest = hashNormalizedEmail(email);
   if (!digest) return false;
-  return getPrivilegedEmailHashes().has(digest);
+  return getPremiumEmailHashes().has(digest);
 }
-function isVerifiedPrivilegedGoogleUser(supabaseUser) {
+function verifyConfirmedGoogleEmailAgainstSet(supabaseUser, allowedHashes) {
   if (!supabaseUser?.id || !supabaseUser?.email) return false;
   const userEmail = String(supabaseUser.email).trim().toLowerCase();
-  if (!userEmail || !isPrivilegedEmailAddress(userEmail)) {
+  const userDigest = hashNormalizedEmail(userEmail);
+  if (!userDigest || !allowedHashes.has(userDigest)) {
     return false;
   }
   const emailConfirmed = Boolean(supabaseUser.email_confirmed_at || supabaseUser.confirmed_at);
@@ -338,7 +356,8 @@ function isVerifiedPrivilegedGoogleUser(supabaseUser) {
     const idData = identity.identity_data || {};
     const googleEmail = String(idData.email || userEmail).trim().toLowerCase();
     const googleVerified = idData.email_verified !== false && idData.email_verified !== "false";
-    return googleVerified && googleEmail === userEmail && isPrivilegedEmailAddress(googleEmail);
+    const googleDigest = hashNormalizedEmail(googleEmail);
+    return googleVerified && googleEmail === userEmail && allowedHashes.has(googleDigest);
   });
   if (hasVerifiedGoogleIdentity) {
     return true;
@@ -347,6 +366,12 @@ function isVerifiedPrivilegedGoogleUser(supabaseUser) {
   const providers = Array.isArray(appMeta.providers) ? appMeta.providers.map((p) => String(p).toLowerCase()) : [];
   const primaryProvider = String(appMeta.provider || "").toLowerCase();
   return identities.length === 0 && (primaryProvider === "google" || providers.includes("google"));
+}
+function isVerifiedPrivilegedGoogleUser(supabaseUser) {
+  return verifyConfirmedGoogleEmailAgainstSet(supabaseUser, getAdminEmailHashes());
+}
+function isVerifiedPremiumGoogleUser(supabaseUser) {
+  return verifyConfirmedGoogleEmailAgainstSet(supabaseUser, getPremiumEmailHashes());
 }
 var PRIVILEGED_PREMIUM_TIER = "royal_vip";
 var VALID_AVATAR_FRAMES = /* @__PURE__ */ new Set([
@@ -6113,17 +6138,18 @@ async function requireModerator(req, res, next) {
 }
 async function ensureProfileExists(user) {
   const admin = SupabaseService.getAdminClient();
-  const isPrivilegedGoogle = isVerifiedPrivilegedGoogleUser(user);
+  const isAdminGoogle = isVerifiedPrivilegedGoogleUser(user);
+  const isPremiumGoogle = isVerifiedPremiumGoogleUser(user);
   let existingRes = await admin.from("profiles").select("id, username, display_name, avatar_url, role, is_premium, premium_tier, settings, created_at").eq("id", user.id).maybeSingle();
   if (existingRes.error && (existingRes.error.message?.includes("is_premium") || existingRes.error.message?.includes("settings"))) {
     existingRes = await admin.from("profiles").select("id, username, display_name, avatar_url, role, created_at").eq("id", user.id).maybeSingle();
   }
   if (existingRes.data) {
     const row2 = existingRes.data;
-    const expectedRole = isPrivilegedGoogle ? "admin" : row2.role;
-    const expectedPremium = isPrivilegedGoogle;
-    const expectedTier = isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null;
-    if (isPrivilegedGoogle && (row2.role !== "admin" || row2.is_premium !== true || row2.premium_tier !== PRIVILEGED_PREMIUM_TIER) || !isPrivilegedGoogle && row2.is_premium === true) {
+    const expectedRole = isAdminGoogle ? "admin" : row2.role;
+    const expectedPremium = isPremiumGoogle;
+    const expectedTier = isPremiumGoogle ? PRIVILEGED_PREMIUM_TIER : null;
+    if (isAdminGoogle && row2.role !== "admin" || row2.is_premium !== expectedPremium || row2.premium_tier !== expectedTier) {
       await admin.from("profiles").update({
         role: expectedRole,
         is_premium: expectedPremium,
@@ -6135,14 +6161,14 @@ async function ensureProfileExists(user) {
         }
       );
     }
-    const sanitizedSettings = sanitizeProfileSettings(row2.settings, DEFAULT_PROFILE_SETTINGS, isPrivilegedGoogle);
+    const sanitizedSettings = sanitizeProfileSettings(row2.settings, DEFAULT_PROFILE_SETTINGS, isPremiumGoogle);
     return {
       id: row2.id,
       username: row2.username,
       display_name: row2.display_name,
       avatar_url: row2.avatar_url,
       role: expectedRole,
-      is_premium: isPrivilegedGoogle,
+      is_premium: isPremiumGoogle,
       premium_tier: expectedTier,
       settings: sanitizedSettings,
       created_at: row2.created_at
@@ -6166,8 +6192,8 @@ async function ensureProfileExists(user) {
   const uniqueSuffix = String(user.id).replace(/-/g, "").slice(0, 6);
   const candidateUsername = `${safeSlug}_${uniqueSuffix}`.slice(0, 20);
   const avatarUrl = meta.avatar_url || meta.picture || null;
-  const initialRole = isPrivilegedGoogle ? "admin" : "user";
-  const initialTier = isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null;
+  const initialRole = isAdminGoogle ? "admin" : "user";
+  const initialTier = isPremiumGoogle ? PRIVILEGED_PREMIUM_TIER : null;
   let createdRes = await admin.from("profiles").upsert(
     {
       id: user.id,
@@ -6175,7 +6201,7 @@ async function ensureProfileExists(user) {
       display_name: rawDisplay,
       avatar_url: avatarUrl,
       role: initialRole,
-      is_premium: isPrivilegedGoogle,
+      is_premium: isPremiumGoogle,
       premium_tier: initialTier
     },
     { onConflict: "id" }
@@ -6199,10 +6225,10 @@ async function ensureProfileExists(user) {
     username: row.username,
     display_name: row.display_name,
     avatar_url: row.avatar_url,
-    role: isPrivilegedGoogle ? "admin" : row.role,
-    is_premium: isPrivilegedGoogle,
+    role: isAdminGoogle ? "admin" : row.role,
+    is_premium: isPremiumGoogle,
     premium_tier: initialTier,
-    settings: sanitizeProfileSettings(row.settings, DEFAULT_PROFILE_SETTINGS, isPrivilegedGoogle),
+    settings: sanitizeProfileSettings(row.settings, DEFAULT_PROFILE_SETTINGS, isPremiumGoogle),
     created_at: row.created_at
   };
 }
@@ -6258,12 +6284,13 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
       }
       updates.avatar_url = avatarRaw || null;
     }
-    const isPrivilegedGoogle = isVerifiedPrivilegedGoogleUser(user);
+    const isAdminGoogle = isVerifiedPrivilegedGoogleUser(user);
+    const isPremiumGoogle = isVerifiedPremiumGoogleUser(user);
     if (req.body.settings !== void 0 && typeof req.body.settings === "object" && req.body.settings !== null) {
       updates.settings = sanitizeProfileSettings(
         req.body.settings,
         currentProfile?.settings || DEFAULT_PROFILE_SETTINGS,
-        isPrivilegedGoogle
+        isPremiumGoogle
       );
     }
     if (Object.keys(updates).length === 0) {
@@ -6283,8 +6310,8 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
           success: true,
           profile: {
             ...currentProfile,
-            is_premium: isPrivilegedGoogle,
-            premium_tier: isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null,
+            is_premium: isPremiumGoogle,
+            premium_tier: isPremiumGoogle ? PRIVILEGED_PREMIUM_TIER : null,
             settings: updates.settings || DEFAULT_PROFILE_SETTINGS
           }
         });
@@ -6304,13 +6331,13 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
       success: true,
       profile: {
         ...updateRes.data,
-        role: isPrivilegedGoogle ? "admin" : updateRes.data?.role,
-        is_premium: isPrivilegedGoogle,
-        premium_tier: isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null,
+        role: isAdminGoogle ? "admin" : updateRes.data?.role,
+        is_premium: isPremiumGoogle,
+        premium_tier: isPremiumGoogle ? PRIVILEGED_PREMIUM_TIER : null,
         settings: sanitizeProfileSettings(
           updateRes.data?.settings || updates.settings,
           DEFAULT_PROFILE_SETTINGS,
-          isPrivilegedGoogle
+          isPremiumGoogle
         )
       }
     });
