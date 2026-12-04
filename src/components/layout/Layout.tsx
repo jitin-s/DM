@@ -16,7 +16,7 @@ export const Layout: React.FC = () => {
       <TopProgressBar />
       <Navbar onOpenSearch={() => setIsSearchOpen(true)} />
 
-      <main className="flex-1">
+      <main className="flex-1 min-w-0 overflow-x-clip">
         <Outlet />
       </main>
 

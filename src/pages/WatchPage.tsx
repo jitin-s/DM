@@ -449,7 +449,7 @@ export const WatchPage: React.FC = () => {
         {/* Master Watch Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Video Stream Player Container */}
-          <div className="lg:col-span-2 space-y-4">
+          <div className="lg:col-span-2 space-y-4 min-w-0">
             {/* Dedicated Responsive DevilMotion Real-Time Player with Cinema Ambient Glow */}
             <div className="relative group/player">
               {/* Peak Detailing: Cinema Ambient Backlight Projection */}
@@ -704,7 +704,7 @@ export const WatchPage: React.FC = () => {
           </div>
 
           {/* Right Sidebar: Episode Selector & Playlist */}
-          <div className="space-y-4">
+          <div className="space-y-4 min-w-0">
             {/* Top of Sidebar Adsterra 300x250 Banner - Immediately Visible Above The Fold */}
             <div className="flex justify-center">
               <AdsterraBanner300x250 />

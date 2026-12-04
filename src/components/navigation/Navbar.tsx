@@ -36,13 +36,13 @@ interface NavbarProps {
 }
 
 const PRIMARY_NAV_LINKS = [
-  { name: 'Home', path: '/' },
-  { name: 'Movies', path: '/movies' },
-  { name: 'TV Series', path: '/filter?format=TV' },
-  { name: 'Most Popular', path: '/filter?sort=popularity' },
-  { name: 'Recently Added', path: '/filter?sort=recently_added' },
-  { name: 'Upcoming', path: '/filter?status=NOT_YET_RELEASED' },
-  { name: 'Schedule', path: '/schedule' },
+  { name: 'Home', path: '/', wideOnly: false },
+  { name: 'Movies', path: '/movies', wideOnly: false },
+  { name: 'TV Series', path: '/filter?format=TV', wideOnly: false },
+  { name: 'Most Popular', path: '/filter?sort=popularity', wideOnly: false },
+  { name: 'Recently Added', path: '/filter?sort=recently_added', wideOnly: true },
+  { name: 'Upcoming', path: '/filter?status=NOT_YET_RELEASED', wideOnly: true },
+  { name: 'Schedule', path: '/schedule', wideOnly: false },
 ];
 
 const DRAWER_LINKS = [
@@ -210,13 +210,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
   return (
     <>
       <header
-        className={`fixed top-0 left-0 right-0 z-40 transition-all duration-200 ${
+        className={`fixed top-0 left-0 right-0 z-[2147483640] transition-all duration-200 ${
           isScrolled
             ? 'bg-[#08080A]/95 backdrop-blur-xl border-b border-white/[0.08] shadow-lg shadow-black/60 py-2.5'
             : 'bg-gradient-to-b from-[#08080A]/95 via-[#08080A]/65 to-transparent py-3'
         }`}
       >
-        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 h-11 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 h-11 flex items-center justify-between gap-2">
           {/* Left: Drawer Toggle + Brand Logo + Desktop Inline Search */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
@@ -236,13 +236,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                 <img
                   src="/logo_cropped.png"
                   alt="DEVILMOTION"
-                  className="h-full w-auto max-w-[125px] sm:max-w-[155px] object-contain drop-shadow-[0_0_12px_rgba(240,20,40,0.35)] group-hover:drop-shadow-[0_0_20px_rgba(240,20,40,0.6)] transition-all duration-200"
+                  className="h-full w-auto max-w-[112px] sm:max-w-[138px] min-[1420px]:max-w-[150px] object-contain drop-shadow-[0_0_12px_rgba(240,20,40,0.35)] group-hover:drop-shadow-[0_0_20px_rgba(240,20,40,0.6)] transition-all duration-200"
                 />
               </div>
             </Link>
 
             {/* Desktop Inline Search Bar with Integrated Filter Pill & Suggestions */}
-            <div ref={searchBoxRef} className="relative hidden lg:block w-[165px] xl:w-[170px] 2xl:w-[245px] shrink-0">
+            <div ref={searchBoxRef} className="relative hidden xl:block w-[160px] min-[1420px]:w-[235px] shrink-0">
               <form
                 onSubmit={handleInlineSubmit}
                 className="h-9 flex items-center bg-[#14141D] hover:bg-[#181823] border border-white/10 focus-within:border-[#F01428]/70 rounded-lg px-2.5 transition-colors shadow-inner"
@@ -283,7 +283,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                   className="ml-1 px-2 py-0.5 rounded-md bg-white/[0.08] hover:bg-[#F01428] text-[11px] font-bold text-[#E0E0EC] hover:text-white transition-colors shrink-0 flex items-center gap-1"
                 >
                   <SlidersHorizontal className="w-3 h-3" />
-                  <span className="hidden 2xl:inline">Filter</span>
+                  <span className="hidden min-[1420px]:inline">Filter</span>
                 </Link>
               </form>
 
@@ -354,7 +354,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
           </div>
 
           {/* Center: Compact Primary Navigation Links */}
-          <nav className="hidden xl:flex items-center gap-1">
+          <nav className="hidden xl:flex items-center gap-0.5 min-[1420px]:gap-1 min-w-0">
             {PRIMARY_NAV_LINKS.map(link => {
               const active = checkIsActive(link.path);
               return (
@@ -366,7 +366,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                     else if (link.path === '/schedule') api.preloadRouteChunk('schedule');
                     else if (link.path.startsWith('/filter')) api.preloadRouteChunk('filter');
                   }}
-                  className={`relative h-9 inline-flex items-center justify-center px-1.5 2xl:px-2.5 text-xs font-semibold leading-none rounded-lg transition-all duration-150 whitespace-nowrap ${
+                  className={`relative h-9 items-center justify-center px-2 min-[1420px]:px-2.5 text-xs font-semibold leading-none rounded-lg transition-all duration-150 whitespace-nowrap ${
+                    link.wideOnly ? 'hidden min-[1420px]:inline-flex' : 'inline-flex'
+                  } ${
                     active
                       ? 'text-white bg-white/[0.08]'
                       : 'text-[#A8A8BC] hover:text-white hover:bg-white/[0.05]'
@@ -384,10 +386,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               onClick={handleRandomAnime}
               disabled={isPickingRandom}
               title="Open Random Anime"
-              className="h-9 inline-flex items-center justify-center gap-1.5 px-2.5 text-xs font-semibold leading-none rounded-lg text-[#A8A8BC] hover:text-white hover:bg-white/[0.05] transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-2 min-[1420px]:px-2.5 text-xs font-semibold leading-none rounded-lg text-[#A8A8BC] hover:text-white hover:bg-white/[0.05] transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95"
             >
               <Shuffle className={`w-3.5 h-3.5 text-[#F01428] shrink-0 ${isPickingRandom ? 'animate-spin' : ''}`} />
-              <span>Random</span>
+              <span className="hidden min-[1420px]:inline">Random</span>
             </button>
           </nav>
 
@@ -429,20 +431,20 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               type="button"
               onClick={onOpenSearch}
               aria-label="Open search"
-              className="lg:hidden h-9 inline-flex items-center justify-center gap-1.5 px-2.5 text-xs font-semibold leading-none text-[#C4C4D4] bg-white/[0.06] hover:bg-white/[0.1] hover:text-white border border-white/10 rounded-lg transition-all duration-150 cursor-pointer shrink-0"
+              className="xl:hidden h-9 inline-flex items-center justify-center gap-1.5 px-2.5 text-xs font-semibold leading-none text-[#C4C4D4] bg-white/[0.06] hover:bg-white/[0.1] hover:text-white border border-white/10 rounded-lg transition-all duration-150 cursor-pointer shrink-0"
             >
               <Search className="w-4 h-4 text-[#F01428] shrink-0" />
               <span className="hidden sm:inline">Search</span>
             </button>
 
-            {/* Random button on medium/tablet screens */}
+            {/* Random button on tablet screens */}
             <button
               type="button"
               onClick={handleRandomAnime}
               disabled={isPickingRandom}
               aria-label="Random anime"
               title="Random Anime"
-              className="xl:hidden h-9 w-9 inline-flex items-center justify-center text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] rounded-lg border border-white/10 transition-colors cursor-pointer shrink-0"
+              className="hidden sm:inline-flex xl:hidden h-9 w-9 items-center justify-center text-[#C4C4D4] hover:text-white bg-white/[0.05] hover:bg-white/[0.1] rounded-lg border border-white/10 transition-colors cursor-pointer shrink-0"
             >
               <Shuffle className={`w-4 h-4 text-[#F01428] ${isPickingRandom ? 'animate-spin' : ''}`} />
             </button>
@@ -504,7 +506,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
       {/* Slide-Out Navigation Drawer (HiAnime-inspired quick discovery drawer) */}
       {isDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex animate-fade-in"
+          className="fixed inset-0 z-[2147483645] bg-black/75 backdrop-blur-sm flex animate-fade-in"
           onClick={() => setIsDrawerOpen(false)}
         >
           <aside

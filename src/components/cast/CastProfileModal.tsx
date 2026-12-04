@@ -151,7 +151,7 @@ export const CastProfileModal: React.FC<CastProfileModalProps> = ({ initialTarge
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-4 animate-fade-in"
+      className="fixed inset-0 z-[2147483645] flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-4 animate-fade-in"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

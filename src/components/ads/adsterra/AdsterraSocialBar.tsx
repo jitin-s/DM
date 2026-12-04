@@ -1,26 +1,27 @@
 import React, { useEffect } from 'react';
 import { ADS_ENABLED, AD_CONFIG } from '../../../config/adsConfig';
 
-const NAVBAR_CLEARANCE_PX = 76;
+const NAVBAR_CLEARANCE_PX = 84;
 
 function shiftTopFixedElementBelowNavbar(el: HTMLElement) {
   try {
     if (!el || el.id === 'root' || el.closest('#root')) return;
     const style = window.getComputedStyle(el);
-    if (style.position !== 'fixed') return;
-
     const rect = el.getBoundingClientRect();
-    // Target injected small top-bar/corner ad overlays positioned inside the top navbar zone
-    if (
-      rect.width > 0 &&
-      rect.height > 0 &&
-      rect.height < 360 &&
-      rect.top < NAVBAR_CLEARANCE_PX &&
-      rect.bottom < window.innerHeight * 0.65
-    ) {
+
+    const isHugeTransparentWrapper =
+      rect.width > window.innerWidth * 0.65 &&
+      rect.height > window.innerHeight * 0.65;
+
+    if (isHugeTransparentWrapper && style.backgroundColor === 'rgba(0, 0, 0, 0)') {
+      el.style.setProperty('pointer-events', 'none', 'important');
+    }
+
+    if (style.position === 'fixed' || style.position === 'sticky' || rect.top < NAVBAR_CLEARANCE_PX) {
       el.style.setProperty('top', `${NAVBAR_CLEARANCE_PX}px`, 'important');
       el.style.setProperty('bottom', 'auto', 'important');
       el.style.setProperty('max-width', 'calc(100vw - 16px)', 'important');
+      el.style.setProperty('max-height', `calc(100vh - ${NAVBAR_CLEARANCE_PX + 12}px)`, 'important');
       el.style.setProperty('z-index', '35', 'important');
     }
   } catch {
@@ -33,6 +34,9 @@ function adjustAdsterraSocialBarNodes() {
   const children = Array.from(document.body.children);
   for (const child of children) {
     if (!(child instanceof HTMLElement) || child.id === 'root') continue;
+    const tag = child.tagName.toLowerCase();
+    if (tag === 'script' || tag === 'style' || tag === 'link' || tag === 'noscript') continue;
+
     shiftTopFixedElementBelowNavbar(child);
 
     // Check immediate descendants and open shadow roots used by Adsterra Social Bar wrappers
@@ -41,7 +45,7 @@ function adjustAdsterraSocialBarNodes() {
         if (node instanceof HTMLElement) shiftTopFixedElementBelowNavbar(node);
       });
     }
-    child.querySelectorAll('div, iframe, aside, section').forEach(node => {
+    child.querySelectorAll('div, iframe, aside, section, a').forEach(node => {
       if (node instanceof HTMLElement) shiftTopFixedElementBelowNavbar(node);
     });
   }
@@ -50,7 +54,8 @@ function adjustAdsterraSocialBarNodes() {
 /**
  * Adsterra Social Bar Component
  * Ensures the Social Bar script is loaded once and keeps any top-right floating
- * banner pushed below the fixed Navbar so it never covers navigation links.
+ * banner & invisible hitbox pushed cleanly below the fixed Navbar so it never
+ * overlaps or blocks navigation clicks.
  */
 export const AdsterraSocialBar: React.FC = () => {
   useEffect(() => {
@@ -79,7 +84,7 @@ export const AdsterraSocialBar: React.FC = () => {
       attributeFilter: ['style', 'class'],
     });
 
-    const interval = window.setInterval(adjustAdsterraSocialBarNodes, 1200);
+    const interval = window.setInterval(adjustAdsterraSocialBarNodes, 800);
     window.addEventListener('resize', adjustAdsterraSocialBarNodes, { passive: true });
 
     return () => {

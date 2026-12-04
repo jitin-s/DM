@@ -172,7 +172,7 @@ export const AnimeDetailsPage: React.FC = () => {
   return (
     <div className="min-h-screen pb-20">
       {/* 1. Backdrop Banner Header with Floating Embers */}
-      <div className="relative w-full h-[55vh] md:h-[65vh] overflow-hidden bg-[#08080A]">
+      <div className="relative w-full h-[46vh] min-h-[300px] sm:h-[55vh] md:h-[62vh] overflow-hidden bg-[#08080A]">
         <img
           src={anime.bannerImage || anime.coverImage?.extraLarge || anime.coverImage?.large}
           alt={anime.title.english}
@@ -184,7 +184,7 @@ export const AnimeDetailsPage: React.FC = () => {
       </div>
 
       {/* 2. Main Details Floating Header */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-44 sm:-mt-56 relative z-10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-32 sm:-mt-48 md:-mt-56 relative z-10">
         {/* Breadcrumb */}
         <nav className="flex items-center gap-2 text-xs text-[#C4C4D4] mb-4 drop-shadow">
           <Link to="/" className="hover:text-white transition-colors">Home</Link>
@@ -198,10 +198,10 @@ export const AnimeDetailsPage: React.FC = () => {
           </span>
         </nav>
 
-        <div className="flex flex-col md:flex-row gap-8 items-start">
-          {/* Poster Box */}
-          <div className="w-48 sm:w-60 md:w-64 shrink-0 mx-auto md:mx-0">
-            <div className="aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#15151C] border-2 border-white/10 shadow-2xl shadow-black/80 group relative hover:border-[#F01428] hover:shadow-[0_0_30px_rgba(240,20,40,0.4)] transition-all duration-300">
+        <div className="flex flex-col md:flex-row gap-6 lg:gap-8 items-center md:items-start">
+          {/* Poster Box (min 300px width on desktop so 300x250 banner fits without column overlap) */}
+          <div className="w-full max-w-[300px] md:w-[300px] shrink-0 mx-auto md:mx-0">
+            <div className="aspect-[2/3] w-56 sm:w-64 md:w-64 mx-auto md:mx-0 rounded-2xl overflow-hidden bg-[#15151C] border-2 border-white/10 shadow-2xl shadow-black/80 group relative hover:border-[#F01428] hover:shadow-[0_0_30px_rgba(240,20,40,0.4)] transition-all duration-300">
               <div className="card-sheen-sweep" />
               <img
                 src={anime.coverImage?.extraLarge || anime.coverImage?.large}

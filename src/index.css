@@ -31,7 +31,16 @@
     color: var(--text-primary);
     font-family: var(--font-body);
     max-width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
+  }
+
+  /* Keep third-party injected floating ads (e.g. Adsterra Social Bar) below the fixed Navbar */
+  body > :not(#root):not(script):not(style):not(link):not(noscript) {
+    top: 84px !important;
+    bottom: auto !important;
+    z-index: 35 !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: calc(100vh - 96px) !important;
   }
 
   h1, h2, h3, h4, h5, h6 {

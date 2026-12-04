@@ -257,7 +257,7 @@ export const HomePage: React.FC = () => {
           </div>
 
           {/* RIGHT DISCOVERY SIDEBAR (3 of 12 columns on xl) */}
-          <aside className="xl:col-span-3 space-y-6">
+          <aside className="xl:col-span-3 space-y-6 min-w-0">
             {/* Genres Sidebar Widget */}
             <GenresSidebarWidget />
 
