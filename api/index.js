@@ -97,6 +97,7 @@ var prisma = new Proxy({}, {
 });
 
 // server/routes/authRoutes.ts
+import crypto2 from "crypto";
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -358,7 +359,7 @@ var VALID_AVATAR_FRAMES = /* @__PURE__ */ new Set([
 
 // server/routes/authRoutes.ts
 var authRouter = Router();
-var AUTH_SECRET = process.env.AUTH_SECRET || "devilmotion_super_secret_jwt_key_9988_2026";
+var AUTH_SECRET = process.env.AUTH_SECRET || crypto2.randomBytes(48).toString("hex");
 var EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var authenticateUser = async (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -437,8 +438,7 @@ authRouter.post("/register", authRateLimiter, async (req, res) => {
       return res.status(400).json({ error: "An account with this email already exists" });
     }
     const passwordHash = await bcrypt.hash(password, 12);
-    const userCount = await prisma.user.count();
-    const role = userCount === 0 ? "ADMIN" : "USER";
+    const role = "USER";
     const user = await prisma.user.create({
       data: {
         name,
@@ -4939,14 +4939,14 @@ userRouter.get("/watchlist", async (req, res) => {
       orderBy: { createdAt: "desc" }
     });
     return res.json({ watchlist: items.map((w) => w.anime) });
-  } catch (error) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: "Unable to load watchlist." });
   }
 });
 userRouter.post("/watchlist", async (req, res) => {
   try {
     const userId = req.user.id;
-    const { animeId } = req.body;
+    const animeId = sanitizeString(req.body?.animeId, 80);
     if (!animeId) {
       return res.status(400).json({ error: "animeId is required" });
     }
@@ -4972,14 +4972,17 @@ userRouter.post("/watchlist", async (req, res) => {
       include: { anime: true }
     });
     return res.status(201).json({ item });
-  } catch (error) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: "Unable to update watchlist." });
   }
 });
 userRouter.delete("/watchlist/:animeId", async (req, res) => {
   try {
     const userId = req.user.id;
-    const { animeId } = req.params;
+    const animeId = sanitizeString(req.params.animeId, 80);
+    if (!animeId) {
+      return res.status(400).json({ error: "Invalid animeId" });
+    }
     const anilistNum = parseInt(animeId, 10);
     const anime = await prisma.anime.findFirst({
       where: isNaN(anilistNum) ? { id: animeId } : { OR: [{ id: animeId }, { anilistId: anilistNum }] }
@@ -4993,8 +4996,8 @@ userRouter.delete("/watchlist/:animeId", async (req, res) => {
       });
     }
     return res.json({ success: true });
-  } catch (error) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: "Unable to remove from watchlist." });
   }
 });
 userRouter.get("/history", async (req, res) => {
@@ -5007,14 +5010,21 @@ userRouter.get("/history", async (req, res) => {
       take: 30
     });
     return res.json({ history });
-  } catch (error) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: "Unable to load watch history." });
   }
 });
 userRouter.post("/history", async (req, res) => {
   try {
     const userId = req.user.id;
-    const { animeId, episodeNumber, progressSeconds, durationSeconds, completed } = req.body;
+    const animeId = sanitizeString(req.body?.animeId, 80);
+    if (!animeId) {
+      return res.status(400).json({ error: "Valid animeId is required" });
+    }
+    const episodeNumber = sanitizeNumber(req.body?.episodeNumber, 1, 1e4, 1);
+    const progressSeconds = sanitizeNumber(req.body?.progressSeconds, 0, 86400, 0);
+    const durationSeconds = sanitizeNumber(req.body?.durationSeconds, 0, 86400, 0);
+    const completed = Boolean(req.body?.completed);
     const anilistNum = parseInt(animeId, 10);
     const anime = await prisma.anime.findFirst({
       where: isNaN(anilistNum) ? { id: animeId } : { OR: [{ id: animeId }, { anilistId: anilistNum }] },
@@ -5050,8 +5060,8 @@ userRouter.post("/history", async (req, res) => {
       }
     });
     return res.json({ history: historyRecord });
-  } catch (error) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: "Unable to save watch history." });
   }
 });
 
@@ -5929,6 +5939,24 @@ var communityRouter = Router7();
 var VALID_ANIME_ID = /^[a-zA-Z0-9:_-]{1,40}$/;
 var VALID_EPISODE_ID = /^[a-zA-Z0-9:_-]{3,80}$/;
 var VALID_USERNAME = /^[a-zA-Z0-9_]{3,20}$/;
+var FRESH_SIGNUP_WINDOW_MS = 90 * 1e3;
+var ProfileDeletedError = class extends Error {
+  status = 401;
+  code = "PROFILE_DELETED";
+  constructor() {
+    super("Your account profile was removed. Please sign up again to continue.");
+  }
+};
+function sendCommunityError(res, err, fallbackStatus, fallbackMessage) {
+  if (err instanceof ProfileDeletedError) {
+    return res.status(401).json({
+      success: false,
+      code: err.code,
+      error: err.message
+    });
+  }
+  return res.status(fallbackStatus).json({ success: false, error: fallbackMessage });
+}
 var DEFAULT_PROFILE_SETTINGS = {
   autoNext: true,
   autoPlay: true,
@@ -6120,6 +6148,13 @@ async function ensureProfileExists(user) {
       created_at: row2.created_at
     };
   }
+  const createdMs = new Date(user.created_at || 0).getTime();
+  const isFreshSignup = Number.isFinite(createdMs) && Date.now() - createdMs < FRESH_SIGNUP_WINDOW_MS;
+  if (!isFreshSignup) {
+    await admin.auth.admin.deleteUser(user.id).catch(() => {
+    });
+    throw new ProfileDeletedError();
+  }
   const meta = user.user_metadata || {};
   const rawDisplay = String(
     meta.full_name || meta.name || meta.user_name || meta.preferred_username || user.email?.split("@")[0] || "Slayer"
@@ -6186,7 +6221,7 @@ communityRouter.get("/profile", requireAuth, async (req, res) => {
     return res.json({ success: true, profile });
   } catch (err) {
     console.warn("[Community] Profile fetch error:", err?.message);
-    return res.status(500).json({ success: false, error: "Failed to load profile." });
+    return sendCommunityError(res, err, 500, "Failed to load profile.");
   }
 });
 communityRouter.patch("/profile", requireAuth, async (req, res) => {
@@ -6281,7 +6316,7 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.warn("[Community] Profile update error:", err?.message);
-    return res.status(500).json({ success: false, error: "Profile update failed." });
+    return sendCommunityError(res, err, 500, "Profile update failed.");
   }
 });
 async function buildReactionSummary(scope, targetId, viewerId) {
@@ -6368,7 +6403,7 @@ communityRouter.post("/anime/:animeId/reactions", requireAuth, interactionLimite
     return res.status(result.status).json(result.body);
   } catch (err) {
     console.warn("[Community] Anime reaction write error:", err?.message);
-    return res.status(500).json({ success: false, error: "Failed to update anime reaction." });
+    return sendCommunityError(res, err, 500, "Failed to update anime reaction.");
   }
 });
 communityRouter.get("/episodes/:episodeId/reactions", optionalAuth, async (req, res) => {
@@ -6414,7 +6449,7 @@ communityRouter.post("/episodes/:episodeId/reactions", requireAuth, interactionL
     return res.status(result.status).json(result.body);
   } catch (err) {
     console.warn("[Community] Episode reaction write error:", err?.message);
-    return res.status(500).json({ success: false, error: "Failed to update episode reaction." });
+    return sendCommunityError(res, err, 500, "Failed to update episode reaction.");
   }
 });
 async function fetchCommentsPageFallback(params) {
@@ -6698,7 +6733,7 @@ communityRouter.post("/anime/:animeId/comments", requireAuth, commentWriteLimite
     return res.status(result.status).json(result.body);
   } catch (err) {
     console.warn("[Community] Post anime comment error:", err?.message);
-    return res.status(500).json({ success: false, error: "Failed to create comment." });
+    return sendCommunityError(res, err, 500, "Failed to create comment.");
   }
 });
 communityRouter.get("/episodes/:episodeId/comments", optionalAuth, async (req, res) => {
@@ -6766,7 +6801,7 @@ communityRouter.post("/episodes/:episodeId/comments", requireAuth, commentWriteL
     return res.status(result.status).json(result.body);
   } catch (err) {
     console.warn("[Community] Post episode comment error:", err?.message);
-    return res.status(500).json({ success: false, error: "Failed to create episode comment." });
+    return sendCommunityError(res, err, 500, "Failed to create episode comment.");
   }
 });
 communityRouter.patch("/comments/:commentId", requireAuth, async (req, res) => {
@@ -6781,6 +6816,7 @@ communityRouter.patch("/comments/:commentId", requireAuth, async (req, res) => {
   const user = req.supabaseUser;
   const admin = SupabaseService.getAdminClient();
   try {
+    await ensureProfileExists(user);
     const { data, error } = await admin.from("comments").update({ content }).eq("id", commentId).eq("user_id", user.id).select("id, content, created_at, updated_at").maybeSingle();
     if (error || !data) {
       return res.status(403).json({ success: false, error: "Unable to edit comment or permission denied." });
@@ -6794,8 +6830,8 @@ communityRouter.patch("/comments/:commentId", requireAuth, async (req, res) => {
         updatedAt: data.updated_at
       }
     });
-  } catch {
-    return res.status(500).json({ success: false, error: "Failed to edit comment." });
+  } catch (err) {
+    return sendCommunityError(res, err, 500, "Failed to edit comment.");
   }
 });
 communityRouter.delete("/comments/:commentId", requireAuth, async (req, res) => {
@@ -6806,10 +6842,8 @@ communityRouter.delete("/comments/:commentId", requireAuth, async (req, res) => 
   const user = req.supabaseUser;
   const admin = SupabaseService.getAdminClient();
   try {
-    const [{ data: existing }, { data: profile }] = await Promise.all([
-      admin.from("comments").select("id, user_id").eq("id", commentId).maybeSingle(),
-      admin.from("profiles").select("role").eq("id", user.id).maybeSingle()
-    ]);
+    const profile = await ensureProfileExists(user);
+    const { data: existing } = await admin.from("comments").select("id, user_id").eq("id", commentId).maybeSingle();
     if (!existing) {
       return res.status(404).json({ success: false, error: "Comment not found." });
     }
@@ -6822,8 +6856,8 @@ communityRouter.delete("/comments/:commentId", requireAuth, async (req, res) => 
       return res.status(500).json({ success: false, error: "Failed to delete comment." });
     }
     return res.json({ success: true, deletedId: commentId });
-  } catch {
-    return res.status(500).json({ success: false, error: "Failed to delete comment." });
+  } catch (err) {
+    return sendCommunityError(res, err, 500, "Failed to delete comment.");
   }
 });
 communityRouter.post("/comments/:commentId/vote", requireAuth, interactionLimiter, async (req, res) => {
@@ -6870,7 +6904,7 @@ communityRouter.post("/comments/:commentId/vote", requireAuth, interactionLimite
     });
   } catch (err) {
     console.warn("[Community] Vote error:", err?.message);
-    return res.status(500).json({ success: false, error: "Failed to update vote." });
+    return sendCommunityError(res, err, 500, "Failed to update vote.");
   }
 });
 communityRouter.get("/recent", async (req, res) => {
@@ -6931,8 +6965,8 @@ communityRouter.post("/comments/:commentId/report", requireAuth, reportLimiter, 
       return res.status(400).json({ success: false, error: "Failed to submit report." });
     }
     return res.status(201).json({ success: true, message: "Report submitted for moderator review." });
-  } catch {
-    return res.status(500).json({ success: false, error: "Failed to submit report." });
+  } catch (err) {
+    return sendCommunityError(res, err, 500, "Failed to submit report.");
   }
 });
 communityRouter.get("/moderation/reports", requireAuth, requireModerator, async (req, res) => {
@@ -7110,18 +7144,17 @@ async function ensureSeed() {
       }
     });
     const adminExists = await prisma.user.findFirst({ where: { role: "ADMIN" } });
-    if (!adminExists) {
-      const defaultPassword = process.env.DEFAULT_ADMIN_PASSWORD || "DevilMotionAdmin2026!";
-      const hash = await bcrypt2.hash(defaultPassword, 12);
+    const configuredSeedPassword = String(process.env.DEFAULT_ADMIN_PASSWORD || "").trim();
+    if (!adminExists && configuredSeedPassword.length >= 12) {
+      const hash = await bcrypt2.hash(configuredSeedPassword, 12);
       await prisma.user.create({
         data: {
           name: "DevilMotion Administrator",
-          email: "admin@devilmotion.com",
+          email: process.env.DEFAULT_ADMIN_EMAIL || "admin@devilmotion.local",
           passwordHash: hash,
           role: "ADMIN"
         }
       });
-      console.log("[Security] Initial administrator account provisioned: admin@devilmotion.com");
     }
     seedInitialized = true;
   } catch (err) {

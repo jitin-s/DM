@@ -48,6 +48,8 @@ interface AuthContextValue {
   isAuthModalOpen: boolean;
   authModalMode: AuthModalMode;
   authBannerMessage: string | null;
+  accountRemovedNotice: string | null;
+  dismissAccountRemovedNotice: () => void;
   pendingIntent: PendingAuthIntent | null;
   isProfileModalOpen: boolean;
   openAuthModal: (
@@ -176,10 +178,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
   const [authBannerMessage, setAuthBannerMessage] = useState<string | null>(null);
+  const [accountRemovedNotice, setAccountRemovedNotice] = useState<string | null>(null);
   const [pendingIntent, setPendingIntent] = useState<PendingAuthIntent | null>(() => readPendingIntentStorage());
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   const pendingActionRef = useRef<(() => void) | null>(null);
+
+  const dismissAccountRemovedNotice = useCallback(() => {
+    setAccountRemovedNotice(null);
+  }, []);
+
+  /**
+   * Immediately erase all client-side session state, privileged flags, cached tokens,
+   * and avatar frame settings if the profile was deleted from Supabase or revoked.
+   */
+  const purgeDeletedAccountSession = useCallback(
+    async (noticeMessage?: string) => {
+      pendingActionRef.current = null;
+      setPendingIntent(null);
+      savePendingIntentStorage(null);
+      try {
+        sessionStorage.removeItem(OAUTH_RETURN_KEY);
+        localStorage.removeItem('devilmotion_token');
+      } catch {
+        // Ignore storage errors
+      }
+      applyProfileSettings({ avatarFrame: 'none' });
+      setUser(null);
+      setSession(null);
+      setProfile(null);
+      setAuthState('LOGGED_OUT');
+      setIsProfileModalOpen(false);
+
+      try {
+        const client = await getSupabaseClient();
+        if (client) {
+          await client.auth.signOut({ scope: 'local' }).catch(() => {});
+        }
+      } catch {
+        // Ignore signOut cleanup errors
+      }
+
+      if (noticeMessage) {
+        setAccountRemovedNotice(noticeMessage);
+      }
+    },
+    [applyProfileSettings]
+  );
 
   const fetchBackendProfile = useCallback(
     async (accessToken: string, authUser?: User | null): Promise<UserProfile | null> => {
@@ -188,6 +233,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           headers: { Authorization: `Bearer ${accessToken}` },
           cache: 'no-store',
         });
+
+        if (res.status === 401 || res.status === 404) {
+          const errData = await res.json().catch(() => null);
+          const msg =
+            errData?.code === 'PROFILE_DELETED'
+              ? 'Your account profile was removed. Please sign up again to continue.'
+              : undefined;
+          await purgeDeletedAccountSession(msg);
+          return null;
+        }
 
         if (res.ok) {
           const data = await res.json().catch(() => null);
@@ -211,19 +266,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
       } catch {
-        // Fallback cleanly to direct Supabase query below
+        // Fallback cleanly to direct Supabase query below only on network failure
       }
 
-      // Direct RLS fallback via centralized Supabase client if backend route is unavailable
+      // Direct RLS fallback via centralized Supabase client ONLY if backend route is unreachable
       if (authUser?.id) {
         try {
           const client = await getSupabaseClient();
           if (client) {
-            const { data: row } = await client
+            const { data: row, error } = await client
               .from('profiles')
               .select('id, username, display_name, avatar_url, role, is_premium, premium_tier, settings, created_at')
               .eq('id', authUser.id)
               .maybeSingle();
+
+            if (!error && !row) {
+              const createdMs = new Date(authUser.created_at || 0).getTime();
+              const isFreshSignup = Number.isFinite(createdMs) && Date.now() - createdMs < 90 * 1000;
+              if (!isFreshSignup) {
+                await purgeDeletedAccountSession(
+                  'Your account profile was removed. Please sign up again to continue.'
+                );
+                return null;
+              }
+            }
 
             if (row) {
               const p: UserProfile = {
@@ -245,7 +311,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
         } catch {
-          // Use derived profile fallback so UI remains consistently logged-in
+          // Keep non-privileged derived UI only if DB unreachable right after login
         }
 
         const fallback = deriveFallbackProfile(authUser);
@@ -255,7 +321,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return null;
     },
-    [applyProfileSettings]
+    [applyProfileSettings, purgeDeletedAccountSession]
   );
 
   const applySessionState = useCallback(
@@ -275,6 +341,83 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [fetchBackendProfile]
   );
+
+  // Real-time Supabase profile deletion + update sync (logs out immediately if row is deleted)
+  useEffect(() => {
+    if (authState !== 'LOGGED_IN' || !user?.id) return;
+
+    let active = true;
+    let realtimeChannel: any = null;
+    let clientRef: any = null;
+
+    const verifyActiveProfile = async () => {
+      if (!active) return;
+      try {
+        const client = clientRef || (await getSupabaseClient());
+        if (!client || !active) return;
+        const { data } = await client.auth.getSession();
+        if (!active) return;
+        if (!data?.session?.access_token) {
+          await purgeDeletedAccountSession();
+          return;
+        }
+        await fetchBackendProfile(data.session.access_token, data.session.user);
+      } catch {
+        // Ignore transient offline errors during background sync
+      }
+    };
+
+    getSupabaseClient().then(client => {
+      if (!active || !client) return;
+      clientRef = client;
+
+      realtimeChannel = client
+        .channel(`dm-profile-sync-${user.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'profiles',
+            filter: `id=eq.${user.id}`,
+          },
+          async (payload: any) => {
+            if (!active) return;
+            if (payload.eventType === 'DELETE') {
+              await purgeDeletedAccountSession(
+                'Your account profile was removed. Please sign up again to create a new account.'
+              );
+            } else if (payload.eventType === 'UPDATE') {
+              await verifyActiveProfile();
+            }
+          }
+        )
+        .subscribe();
+    });
+
+    const onFocus = () => {
+      verifyActiveProfile();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        verifyActiveProfile();
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const heartbeat = window.setInterval(verifyActiveProfile, 25000);
+
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.clearInterval(heartbeat);
+      if (clientRef && realtimeChannel) {
+        clientRef.removeChannel(realtimeChannel).catch(() => {});
+      }
+    };
+  }, [authState, user?.id, fetchBackendProfile, purgeDeletedAccountSession]);
 
   useEffect(() => {
     let active = true;
@@ -310,6 +453,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (event === 'SIGNED_IN') {
             setIsAuthModalOpen(false);
             setAuthBannerMessage(null);
+            setAccountRemovedNotice(null);
             // Only invoke safe UI continuity helpers (opening reply/composer focus), revalidated inside handlers
             const action = pendingActionRef.current;
             pendingActionRef.current = null;
@@ -438,6 +582,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         body: JSON.stringify(updates),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && data?.code === 'PROFILE_DELETED') {
+        await purgeDeletedAccountSession(
+          'Your account profile was removed. Please sign up again to continue.'
+        );
+        return { success: false, error: 'Your account profile was removed.' };
+      }
       if (!res.ok || !data.success) {
         return { success: false, error: data.error || 'Could not update profile.' };
       }
@@ -461,7 +611,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: true };
     },
-    [getAccessToken, openAuthModal, applyProfileSettings]
+    [getAccessToken, openAuthModal, applyProfileSettings, purgeDeletedAccountSession]
   );
 
   const signOut = useCallback(async () => {
@@ -469,15 +619,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (client) {
       await client.auth.signOut().catch(() => {});
     }
-    pendingActionRef.current = null;
-    setPendingIntent(null);
-    savePendingIntentStorage(null);
-    setUser(null);
-    setSession(null);
-    setProfile(null);
-    setAuthState('LOGGED_OUT');
-    setIsProfileModalOpen(false);
-  }, []);
+    await purgeDeletedAccountSession();
+  }, [purgeDeletedAccountSession]);
 
   const isLoading = authState === 'INITIALIZING';
   const isPremium = authState === 'LOGGED_IN' && Boolean(profile?.isPremium);
@@ -497,6 +640,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthModalOpen,
         authModalMode,
         authBannerMessage,
+        accountRemovedNotice,
+        dismissAccountRemovedNotice,
         pendingIntent,
         isProfileModalOpen,
         openAuthModal,

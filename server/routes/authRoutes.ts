@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -7,7 +8,7 @@ import { SupabaseService } from '../services/supabaseService';
 import { isPrivilegedEmailAddress, isVerifiedPrivilegedGoogleUser } from '../services/privilegedAccessService';
 
 export const authRouter = Router();
-const AUTH_SECRET = process.env.AUTH_SECRET || 'devilmotion_super_secret_jwt_key_9988_2026';
+const AUTH_SECRET = process.env.AUTH_SECRET || crypto.randomBytes(48).toString('hex');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -115,9 +116,8 @@ authRouter.post('/register', authRateLimiter, async (req: Request, res: Response
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-    // If first user, make ADMIN
-    const userCount = await prisma.user.count();
-    const role = userCount === 0 ? 'ADMIN' : 'USER';
+    // Legacy password registrations can never self-elevate to administrator
+    const role = 'USER';
 
     const user = await prisma.user.create({
       data: {

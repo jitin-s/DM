@@ -12,6 +12,26 @@ export const communityRouter = Router();
 const VALID_ANIME_ID = /^[a-zA-Z0-9:_-]{1,40}$/;
 const VALID_EPISODE_ID = /^[a-zA-Z0-9:_-]{3,80}$/;
 const VALID_USERNAME = /^[a-zA-Z0-9_]{3,20}$/;
+const FRESH_SIGNUP_WINDOW_MS = 90 * 1000;
+
+class ProfileDeletedError extends Error {
+  status = 401;
+  code = 'PROFILE_DELETED';
+  constructor() {
+    super('Your account profile was removed. Please sign up again to continue.');
+  }
+}
+
+function sendCommunityError(res: Response, err: any, fallbackStatus: number, fallbackMessage: string) {
+  if (err instanceof ProfileDeletedError) {
+    return res.status(401).json({
+      success: false,
+      code: err.code,
+      error: err.message,
+    });
+  }
+  return res.status(fallbackStatus).json({ success: false, error: fallbackMessage });
+}
 
 export type AvatarFrameId = 'none' | 'royal_gold' | 'crimson_oni' | 'celestial_aura' | 'obsidian_crown';
 
@@ -289,6 +309,15 @@ async function ensureProfileExists(user: any) {
     };
   }
 
+  const createdMs = new Date(user.created_at || 0).getTime();
+  const isFreshSignup = Number.isFinite(createdMs) && Date.now() - createdMs < FRESH_SIGNUP_WINDOW_MS;
+
+  // Never resurrect a deleted profile for an existing account — require fresh signup instead
+  if (!isFreshSignup) {
+    await admin.auth.admin.deleteUser(user.id).catch(() => {});
+    throw new ProfileDeletedError();
+  }
+
   const meta = user.user_metadata || {};
   const rawDisplay =
     String(
@@ -382,7 +411,7 @@ communityRouter.get('/profile', requireAuth, async (req: Request, res: Response)
     return res.json({ success: true, profile });
   } catch (err: any) {
     console.warn('[Community] Profile fetch error:', err?.message);
-    return res.status(500).json({ success: false, error: 'Failed to load profile.' });
+    return sendCommunityError(res, err, 500, 'Failed to load profile.');
   }
 });
 
@@ -497,7 +526,7 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
     });
   } catch (err: any) {
     console.warn('[Community] Profile update error:', err?.message);
-    return res.status(500).json({ success: false, error: 'Profile update failed.' });
+    return sendCommunityError(res, err, 500, 'Profile update failed.');
   }
 });
 
@@ -625,7 +654,7 @@ communityRouter.post('/anime/:animeId/reactions', requireAuth, interactionLimite
     return res.status(result.status).json(result.body);
   } catch (err: any) {
     console.warn('[Community] Anime reaction write error:', err?.message);
-    return res.status(500).json({ success: false, error: 'Failed to update anime reaction.' });
+    return sendCommunityError(res, err, 500, 'Failed to update anime reaction.');
   }
 });
 
@@ -676,7 +705,7 @@ communityRouter.post('/episodes/:episodeId/reactions', requireAuth, interactionL
     return res.status(result.status).json(result.body);
   } catch (err: any) {
     console.warn('[Community] Episode reaction write error:', err?.message);
-    return res.status(500).json({ success: false, error: 'Failed to update episode reaction.' });
+    return sendCommunityError(res, err, 500, 'Failed to update episode reaction.');
   }
 });
 
@@ -1048,7 +1077,7 @@ communityRouter.post('/anime/:animeId/comments', requireAuth, commentWriteLimite
     return res.status(result.status).json(result.body);
   } catch (err: any) {
     console.warn('[Community] Post anime comment error:', err?.message);
-    return res.status(500).json({ success: false, error: 'Failed to create comment.' });
+    return sendCommunityError(res, err, 500, 'Failed to create comment.');
   }
 });
 
@@ -1125,7 +1154,7 @@ communityRouter.post('/episodes/:episodeId/comments', requireAuth, commentWriteL
     return res.status(result.status).json(result.body);
   } catch (err: any) {
     console.warn('[Community] Post episode comment error:', err?.message);
-    return res.status(500).json({ success: false, error: 'Failed to create episode comment.' });
+    return sendCommunityError(res, err, 500, 'Failed to create episode comment.');
   }
 });
 
@@ -1144,6 +1173,7 @@ communityRouter.patch('/comments/:commentId', requireAuth, async (req: Request, 
   const admin = SupabaseService.getAdminClient();
 
   try {
+    await ensureProfileExists(user);
     const { data, error } = await admin
       .from('comments')
       .update({ content })
@@ -1165,8 +1195,8 @@ communityRouter.patch('/comments/:commentId', requireAuth, async (req: Request, 
         updatedAt: data.updated_at,
       },
     });
-  } catch {
-    return res.status(500).json({ success: false, error: 'Failed to edit comment.' });
+  } catch (err: any) {
+    return sendCommunityError(res, err, 500, 'Failed to edit comment.');
   }
 });
 
@@ -1180,10 +1210,12 @@ communityRouter.delete('/comments/:commentId', requireAuth, async (req: Request,
   const admin = SupabaseService.getAdminClient();
 
   try {
-    const [{ data: existing }, { data: profile }] = await Promise.all([
-      admin.from('comments').select('id, user_id').eq('id', commentId).maybeSingle(),
-      admin.from('profiles').select('role').eq('id', user.id).maybeSingle(),
-    ]);
+    const profile = await ensureProfileExists(user);
+    const { data: existing } = await admin
+      .from('comments')
+      .select('id, user_id')
+      .eq('id', commentId)
+      .maybeSingle();
 
     if (!existing) {
       return res.status(404).json({ success: false, error: 'Comment not found.' });
@@ -1202,8 +1234,8 @@ communityRouter.delete('/comments/:commentId', requireAuth, async (req: Request,
     }
 
     return res.json({ success: true, deletedId: commentId });
-  } catch {
-    return res.status(500).json({ success: false, error: 'Failed to delete comment.' });
+  } catch (err: any) {
+    return sendCommunityError(res, err, 500, 'Failed to delete comment.');
   }
 });
 
@@ -1277,7 +1309,7 @@ communityRouter.post('/comments/:commentId/vote', requireAuth, interactionLimite
     });
   } catch (err: any) {
     console.warn('[Community] Vote error:', err?.message);
-    return res.status(500).json({ success: false, error: 'Failed to update vote.' });
+    return sendCommunityError(res, err, 500, 'Failed to update vote.');
   }
 });
 
@@ -1352,8 +1384,8 @@ communityRouter.post('/comments/:commentId/report', requireAuth, reportLimiter, 
     }
 
     return res.status(201).json({ success: true, message: 'Report submitted for moderator review.' });
-  } catch {
-    return res.status(500).json({ success: false, error: 'Failed to submit report.' });
+  } catch (err: any) {
+    return sendCommunityError(res, err, 500, 'Failed to submit report.');
   }
 });
 

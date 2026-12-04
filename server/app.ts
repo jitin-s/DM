@@ -170,20 +170,19 @@ export async function ensureSeed() {
       },
     });
 
-    // 2. Provision Default Administrator Account securely
+    // 2. Provision Legacy Administrator Account ONLY when explicit environment secret is configured
     const adminExists = await prisma.user.findFirst({ where: { role: 'ADMIN' } });
-    if (!adminExists) {
-      const defaultPassword = process.env.DEFAULT_ADMIN_PASSWORD || 'DevilMotionAdmin2026!';
-      const hash = await bcrypt.hash(defaultPassword, 12);
+    const configuredSeedPassword = String(process.env.DEFAULT_ADMIN_PASSWORD || '').trim();
+    if (!adminExists && configuredSeedPassword.length >= 12) {
+      const hash = await bcrypt.hash(configuredSeedPassword, 12);
       await prisma.user.create({
         data: {
           name: 'DevilMotion Administrator',
-          email: 'admin@devilmotion.com',
+          email: process.env.DEFAULT_ADMIN_EMAIL || 'admin@devilmotion.local',
           passwordHash: hash,
           role: 'ADMIN',
         },
       });
-      console.log('[Security] Initial administrator account provisioned: admin@devilmotion.com');
     }
     seedInitialized = true;
   } catch (err: any) {

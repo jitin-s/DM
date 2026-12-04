@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../db';
 import { authenticateUser } from './authRoutes';
+import { sanitizeString, sanitizeNumber } from '../middleware/security';
 
 export const userRouter = Router();
 
@@ -19,8 +20,8 @@ userRouter.get('/watchlist', async (req: Request, res: Response) => {
       orderBy: { createdAt: 'desc' },
     });
     return res.json({ watchlist: items.map(w => w.anime) });
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: 'Unable to load watchlist.' });
   }
 });
 
@@ -30,7 +31,7 @@ userRouter.get('/watchlist', async (req: Request, res: Response) => {
 userRouter.post('/watchlist', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user.id;
-    const { animeId } = req.body;
+    const animeId = sanitizeString(req.body?.animeId, 80);
 
     if (!animeId) {
       return res.status(400).json({ error: 'animeId is required' });
@@ -64,8 +65,8 @@ userRouter.post('/watchlist', async (req: Request, res: Response) => {
     });
 
     return res.status(201).json({ item });
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: 'Unable to update watchlist.' });
   }
 });
 
@@ -75,7 +76,10 @@ userRouter.post('/watchlist', async (req: Request, res: Response) => {
 userRouter.delete('/watchlist/:animeId', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user.id;
-    const { animeId } = req.params;
+    const animeId = sanitizeString(req.params.animeId, 80);
+    if (!animeId) {
+      return res.status(400).json({ error: 'Invalid animeId' });
+    }
 
     const anilistNum = parseInt(animeId, 10);
     const anime = await prisma.anime.findFirst({
@@ -94,8 +98,8 @@ userRouter.delete('/watchlist/:animeId', async (req: Request, res: Response) => 
     }
 
     return res.json({ success: true });
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: 'Unable to remove from watchlist.' });
   }
 });
 
@@ -112,8 +116,8 @@ userRouter.get('/history', async (req: Request, res: Response) => {
       take: 30,
     });
     return res.json({ history });
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: 'Unable to load watch history.' });
   }
 });
 
@@ -123,7 +127,14 @@ userRouter.get('/history', async (req: Request, res: Response) => {
 userRouter.post('/history', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user.id;
-    const { animeId, episodeNumber, progressSeconds, durationSeconds, completed } = req.body;
+    const animeId = sanitizeString(req.body?.animeId, 80);
+    if (!animeId) {
+      return res.status(400).json({ error: 'Valid animeId is required' });
+    }
+    const episodeNumber = sanitizeNumber(req.body?.episodeNumber, 1, 10000, 1);
+    const progressSeconds = sanitizeNumber(req.body?.progressSeconds, 0, 86400, 0);
+    const durationSeconds = sanitizeNumber(req.body?.durationSeconds, 0, 86400, 0);
+    const completed = Boolean(req.body?.completed);
 
     const anilistNum = parseInt(animeId, 10);
     const anime = await prisma.anime.findFirst({
@@ -166,7 +177,7 @@ userRouter.post('/history', async (req: Request, res: Response) => {
     });
 
     return res.json({ history: historyRecord });
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+  } catch {
+    return res.status(500).json({ error: 'Unable to save watch history.' });
   }
 });
