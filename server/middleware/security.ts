@@ -34,7 +34,7 @@ export const securityHeaders = (req: Request, res: Response, next: NextFunction)
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https: http:",
     "frame-src 'self' https://aniembed.se https://embed.vidwave.sbs https://embed.vidwave.site https://animeembed.com https://megaplay.buzz https://vidsrc.to https://anikotoapi.site",
-    "connect-src 'self' http://localhost:* http://127.0.0.1:* https://graphql.anilist.co https://api.myanimelist.net https://api.jikan.moe https://aniembed.se https://embed.vidwave.sbs https://embed.vidwave.site https://animeembed.com https://anikotoapi.site https://va.vercel-scripts.com https://vitals.vercel-insights.com",
+    "connect-src 'self' http://localhost:* http://127.0.0.1:* https://*.supabase.co wss://*.supabase.co https://graphql.anilist.co https://api.myanimelist.net https://api.jikan.moe https://aniembed.se https://embed.vidwave.sbs https://embed.vidwave.site https://animeembed.com https://anikotoapi.site https://va.vercel-scripts.com https://vitals.vercel-insights.com",
     "frame-ancestors 'self'",
     "object-src 'none'",
     "base-uri 'self'",

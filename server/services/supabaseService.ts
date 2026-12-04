@@ -25,7 +25,46 @@ function getServiceRoleKey(): string {
   );
 }
 
+function getPublishableKey(): string {
+  return (
+    cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) ||
+    cleanEnvValue(process.env.SUPABASE_PUBLISHABLE_KEY) ||
+    cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY) ||
+    cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) ||
+    cleanEnvValue(process.env.SUPABASE_ANON_KEY)
+  );
+}
+
 export class SupabaseService {
+  /**
+   * Public non-secret Supabase client config (URL + Publishable/Anon Key only).
+   * NEVER returns SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY.
+   */
+  static getPublicConfig(): { configured: boolean; url: string; publishableKey: string } {
+    const url = getSupabaseUrl();
+    const publishableKey = getPublishableKey();
+    return {
+      configured: Boolean(url && publishableKey && url.startsWith('http')),
+      url,
+      publishableKey,
+    };
+  }
+
+  /**
+   * Verify a Supabase JWT access token strictly server-side using Auth API.
+   */
+  static async verifyUserToken(accessToken: string) {
+    if (!accessToken || !this.isConfigured()) return null;
+    try {
+      const admin = this.getAdminClient();
+      const { data, error } = await admin.auth.getUser(accessToken);
+      if (error || !data?.user) return null;
+      return data.user;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Check whether Supabase server-side credentials are configured.
    */

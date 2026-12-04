@@ -27,6 +27,8 @@ import { AdsterraBanner300x250, AdsterraNativeBanner, AdsterraSmartlinkButton } 
 import { CharactersAndCastSection } from '../components/cast/CharactersAndCastSection';
 import { CastProfileModal, CastModalTarget } from '../components/cast/CastProfileModal';
 import { ShareBar } from '../components/common/ShareBar';
+import { AnimeReactionsSection } from '../components/community/AnimeReactionsSection';
+import { CommentsSection } from '../components/community/CommentsSection';
 
 export const AnimeDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -707,6 +709,12 @@ export const AnimeDetailsPage: React.FC = () => {
             />
           </div>
         )}
+
+        {/* Account-Based Anime Reactions & Paginated Comments Community Hub */}
+        <div className="mt-14 pt-10 border-t border-white/[0.08] space-y-10">
+          <AnimeReactionsSection animeId={String(anime.anilistId || anime.id)} />
+          <CommentsSection animeId={String(anime.anilistId || anime.id)} />
+        </div>
       </div>
 
       {/* Interactive Character & Voice Actor Details Modal */}

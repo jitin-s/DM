@@ -1,69 +1,61 @@
-# DevilMotion — Supabase Persistent Episode Rating System
+# DevilMotion — Supabase Database, Auth, Comments & Reactions Guide
 
-## Overview
-DevilMotion stores permanent, public, episode-specific ratings (1–5 stars) in **Supabase PostgreSQL**, keyed strictly on a collision-proof episode identifier (`${animeId}:ep:${episodeNumber}`, e.g. `21:ep:1`) and enforced with **One IP Address = One Rating = One Episode**.
-
----
-
-## Database Setup & SQL Migration
-Run the SQL migration file in your Supabase Dashboard (**SQL Editor -> New Query -> Run**):
-
-- Migration file: [`supabase/migrations/20261202_create_episode_ratings.sql`](../supabase/migrations/20261202_create_episode_ratings.sql)
-
-What this creates:
-1. `public.episode_ratings` table with:
-   - `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
-   - `anime_id TEXT NOT NULL` (non-empty check)
-   - `episode_id TEXT NOT NULL` (non-empty check, uniquely identifies an anime episode)
-   - `rating SMALLINT NOT NULL CHECK (rating >= 1 AND rating <= 5)`
-   - `ip_hash TEXT NOT NULL` (HMAC-SHA256 digest computed only on the server)
-   - `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
-   - `CONSTRAINT episode_ratings_unique_episode_ip UNIQUE (episode_id, ip_hash)`
-2. Indexes:
-   - `idx_episode_ratings_episode_id`
-   - `idx_episode_ratings_anime_episode`
-3. Strict Row Level Security (RLS):
-   - Direct `SELECT`, `INSERT`, `UPDATE`, and `DELETE` are revoked/denied for `anon` and `authenticated` roles.
-   - Only `service_role` (DevilMotion server API) can insert rows or query user vote status.
-4. `public.get_episode_rating_stats(p_episode_id TEXT)`:
-   - Parameterized `SECURITY DEFINER` PostgreSQL function returning only aggregated `(episode_id, average_rating, total_ratings, has_ratings)`.
-   - Never returns raw rows or `ip_hash` digests.
+## 1. SQL Migrations (Execute in Supabase SQL Editor)
+Run both migration files in **Supabase Dashboard → SQL Editor → New query**:
+1. [`supabase/migrations/20261202_create_episode_ratings.sql`](./migrations/20261202_create_episode_ratings.sql) — Permanent episode ratings (`One IP = One Rating = One Episode`).
+2. [`supabase/migrations/20261204_create_auth_community.sql`](./migrations/20261204_create_auth_community.sql) — Profiles (`auth.users` sync trigger), Comments & Replies, Account-Based Comment Votes, Account-Based Anime Reactions, Comment Reports, RLS policies, and Non-N+1 SQL RPCs.
 
 ---
 
-## Required Environment Variables (`.env` & Vercel Project Settings)
+## 2. Supabase Authentication & URL Configuration
+In **Supabase Dashboard → Authentication → URL Configuration**:
+- **Site URL**: `https://devilmotion.live`
+- **Redirect URLs** (add all):
+  - `https://devilmotion.live/auth/callback`
+  - `https://*.vercel.app/auth/callback`
+  - `http://localhost:5173/auth/callback`
+  - `http://localhost:3000/auth/callback`
 
+### Manual Auth & Email Verification
+- Under **Authentication → Providers → Email**: ensure **Enable Email provider** and **Confirm email** are enabled so email/password signups verify their email before login and unverified emails cannot auto-merge accounts.
+
+### Google OAuth Setup
+1. Open Google Cloud Console → **APIs & Services → Credentials → Create OAuth Client ID (Web application)**.
+2. Add **Authorized redirect URI**: `https://<YOUR-PROJECT-REF>.supabase.co/auth/v1/callback`
+3. Copy **Client ID** and **Client Secret** into **Supabase Dashboard → Authentication → Providers → Google**.
+
+### Discord OAuth Setup
+1. Open Discord Developer Portal (`https://discord.com/developers/applications`) → **New Application** → **OAuth2**.
+2. Add **Redirect**: `https://<YOUR-PROJECT-REF>.supabase.co/auth/v1/callback`
+3. Copy **Client ID** and **Client Secret** into **Supabase Dashboard → Authentication → Providers → Discord**.
+
+---
+
+## 3. Environment Variables (`.env` & Vercel Project Settings)
 ```env
-# Supabase Project URL (set both or SUPABASE_URL)
+# Supabase Project URL & Publishable/Anon Key (safe for browser/Vite)
 SUPABASE_URL="https://YOUR_PROJECT_REF.supabase.co"
 NEXT_PUBLIC_SUPABASE_URL="https://YOUR_PROJECT_REF.supabase.co"
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="your-publishable-or-anon-key"
 
-# Supabase Public Anon Key
-NEXT_PUBLIC_SUPABASE_ANON_KEY="YOUR_SUPABASE_ANON_KEY"
-
-# SECRET — Server-only! Never prefix with VITE_ or NEXT_PUBLIC_
-SUPABASE_SERVICE_ROLE_KEY="YOUR_SUPABASE_SERVICE_ROLE_KEY"
-
-# SECRET — 64-char random hex secret for HMAC-SHA256 IP hashing
-RATING_IP_HASH_SECRET="YOUR_64_CHAR_RANDOM_SECRET"
-```
-
-Generate a strong `RATING_IP_HASH_SECRET` locally with Node:
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+# SERVER-ONLY SECRETS (Never prefix with VITE_ or NEXT_PUBLIC_)
+SUPABASE_SECRET_KEY="your-supabase-secret-or-service-role-key"
+RATING_IP_HASH_SECRET="your-64-char-random-hex-secret"
 ```
 
 ---
 
-## Security & Privacy Guarantees
-- **No Raw IPs Stored**: Raw IP addresses are normalized (IPv4, IPv4-mapped IPv6 `::ffff:x.x.x.x`, and canonical IPv6) and immediately hashed server-side via HMAC-SHA256 + `RATING_IP_HASH_SECRET`.
-- **Trusted Proxy Headers Only**: On Vercel, IP extraction reads Vercel edge headers (`x-vercel-forwarded-for`, `x-real-ip`) and never blindly trusts arbitrary client-supplied headers or client-supplied `ip_hash`.
-- **Race-Safe Deduplication**: Simultaneous duplicate submissions trigger PostgreSQL unique constraint `23505`, returning HTTP `409 ALREADY_RATED` without replacing the original rating.
-- **Zero Impact on Streaming**: Rating requests run completely asynchronously with dedicated timeouts and degrade safely if Supabase is unconfigured or temporarily offline.
+## 4. Granting Moderator / Administrator Role
+After creating your own account in DevilMotion, run this in Supabase **SQL Editor** to elevate your account to admin so the Moderation Queue unlocks safely server-side:
+```sql
+UPDATE public.profiles
+SET role = 'admin'
+WHERE username = 'your_username_here';
+```
 
 ---
 
-## Known Limitation of IP-Based Identification
-IP-based deduplication provides strong anonymous protection without requiring user accounts or logins, but carries inherent network limitations:
-- **Shared Public IPs**: Multiple visitors behind the same NAT/Wi-Fi router (such as family members, dorms, or office networks) share one public IP address and therefore share the one-rating-per-episode limit.
-- **Dynamic IPs & VPNs**: Mobile carrier IP rotation or switching VPN exit nodes changes a visitor's public IP address and may allow another vote from a different IP.
+## 5. Privacy & Security Guarantees
+- **Account-Based Interactions**: Comments, replies, likes, dislikes, anime reactions, and comment reports strictly use authenticated `auth.users` UUIDs with `UNIQUE(comment_id, user_id)`, `UNIQUE(user_id, anime_id)`, and `UNIQUE(comment_id, reporter_id)` — **zero IP addresses** are ever used or stored for community features.
+- **Role Protection**: Trigger `trg_protect_profile_role` and RLS block users from self-promoting to `moderator`/`admin`.
+- **IP-Based Episode Ratings**: Separate `episode_ratings` table hashes client IPs server-side with HMAC-SHA256 (`RATING_IP_HASH_SECRET`). Note that shared Wi-Fi/NAT IPs share one vote per episode, while VPNs/dynamic IPs may obtain a new IP.

@@ -9,6 +9,7 @@ import { streamRouter } from './routes/streamRoutes';
 import { userRouter } from './routes/userRoutes';
 import { adminRouter } from './routes/adminRoutes';
 import { ratingRouter } from './routes/ratingRoutes';
+import { communityRouter } from './routes/communityRoutes';
 import { RatingService } from './services/ratingService';
 import {
   securityHeaders,
@@ -121,6 +122,7 @@ const mountApiRoutes = (prefix: string) => {
   app.use(`${prefix}/user`, userRouter);
   app.use(`${prefix}/admin`, adminRouter);
   app.use(`${prefix}/episode-ratings`, ratingRouter);
+  app.use(`${prefix}/community`, communityRouter);
 };
 
 // Mount at /api for standard routing

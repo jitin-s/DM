@@ -1,0 +1,843 @@
+import { Router, Request, Response, NextFunction } from 'express';
+import { SupabaseService } from '../services/supabaseService';
+import { sanitizeString } from '../middleware/security';
+
+export const communityRouter = Router();
+
+const VALID_ANIME_ID = /^[a-zA-Z0-9_-]{1,100}$/;
+const VALID_USERNAME = /^[a-zA-Z0-9_]{3,30}$/;
+
+// ============================================================================
+// Account-Based (UUID) Anti-Spam Rate Limiting — ZERO IP usage for reactions/comments
+// ============================================================================
+interface UserRateEntry {
+  count: number;
+  resetAt: number;
+  lastActionAt: number;
+}
+
+const userRateBuckets = {
+  comment: new Map<string, UserRateEntry>(),
+  voteOrReaction: new Map<string, UserRateEntry>(),
+  report: new Map<string, UserRateEntry>(),
+};
+
+const communityGc = setInterval(() => {
+  const now = Date.now();
+  for (const store of Object.values(userRateBuckets)) {
+    for (const [k, v] of store.entries()) {
+      if (now > v.resetAt) store.delete(k);
+    }
+  }
+}, 60000);
+if (communityGc.unref) communityGc.unref();
+
+function createUserRateLimiter(options: {
+  bucket: 'comment' | 'voteOrReaction' | 'report';
+  windowMs: number;
+  max: number;
+  minIntervalMs?: number;
+  message: string;
+}) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const user = (req as any).supabaseUser;
+    if (!user?.id) {
+      return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', error: 'Sign in required.' });
+    }
+
+    const store = userRateBuckets[options.bucket];
+    const now = Date.now();
+    let entry = store.get(user.id);
+
+    if (entry && options.minIntervalMs && now - entry.lastActionAt < options.minIntervalMs) {
+      return res.status(429).json({
+        success: false,
+        code: 'SPAM_COOLDOWN',
+        error: 'You are acting too quickly. Please wait a few seconds before posting again.',
+      });
+    }
+
+    if (!entry || now > entry.resetAt) {
+      entry = { count: 1, resetAt: now + options.windowMs, lastActionAt: now };
+      store.set(user.id, entry);
+    } else {
+      entry.count += 1;
+      entry.lastActionAt = now;
+    }
+
+    if (entry.count > options.max) {
+      return res.status(429).json({
+        success: false,
+        code: 'RATE_LIMITED',
+        error: options.message,
+      });
+    }
+
+    next();
+  };
+}
+
+const commentWriteLimiter = createUserRateLimiter({
+  bucket: 'comment',
+  windowMs: 5 * 60 * 1000,
+  max: 20,
+  minIntervalMs: 2500,
+  message: 'Comment limit reached temporarily. Please wait a few minutes.',
+});
+
+const interactionLimiter = createUserRateLimiter({
+  bucket: 'voteOrReaction',
+  windowMs: 2 * 60 * 1000,
+  max: 80,
+  message: 'Too many rapid reactions. Please slow down briefly.',
+});
+
+const reportLimiter = createUserRateLimiter({
+  bucket: 'report',
+  windowMs: 10 * 60 * 1000,
+  max: 12,
+  message: 'Report rate limit reached. Please wait before submitting more reports.',
+});
+
+// ============================================================================
+// Authentication & Authorization Middleware
+// ============================================================================
+async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) {
+    return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', error: 'Authentication required.' });
+  }
+
+  const token = header.slice(7).trim();
+  const user = await SupabaseService.verifyUserToken(token);
+  if (!user) {
+    return res.status(401).json({ success: false, code: 'SESSION_EXPIRED', error: 'Session expired. Please sign in again.' });
+  }
+
+  (req as any).supabaseUser = user;
+  next();
+}
+
+async function optionalAuth(req: Request, _res: Response, next: NextFunction) {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const token = header.slice(7).trim();
+    const user = await SupabaseService.verifyUserToken(token);
+    if (user) {
+      (req as any).supabaseUser = user;
+    }
+  }
+  next();
+}
+
+async function requireModerator(req: Request, res: Response, next: NextFunction) {
+  const user = (req as any).supabaseUser;
+  if (!user?.id) {
+    return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', error: 'Authentication required.' });
+  }
+
+  try {
+    const admin = SupabaseService.getAdminClient();
+    const { data: profile, error } = await admin
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (error || !profile || !['admin', 'moderator'].includes(profile.role)) {
+      return res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN',
+        error: 'Moderator or Administrator privileges required.',
+      });
+    }
+
+    (req as any).moderatorRole = profile.role;
+    next();
+  } catch {
+    return res.status(500).json({ success: false, error: 'Failed to verify moderation privileges.' });
+  }
+}
+
+async function ensureProfileExists(user: any) {
+  const admin = SupabaseService.getAdminClient();
+  const { data: existing } = await admin
+    .from('profiles')
+    .select('id, username, display_name, avatar_url, role, created_at')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (existing) return existing;
+
+  const meta = user.user_metadata || {};
+  const rawDisplay = String(
+    meta.full_name || meta.name || meta.user_name || meta.preferred_username || user.email?.split('@')[0] || 'Slayer'
+  )
+    .trim()
+    .slice(0, 50) || 'DevilSlayer';
+
+  const baseSlug = String(
+    meta.preferred_username || meta.user_name || user.email?.split('@')[0] || 'slayer'
+  )
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 20);
+
+  const safeSlug = baseSlug.length >= 3 ? baseSlug : 'slayer';
+  const uniqueSuffix = String(user.id).replace(/-/g, '').slice(0, 6);
+  const candidateUsername = `${safeSlug}_${uniqueSuffix}`;
+  const avatarUrl = meta.avatar_url || meta.picture || null;
+
+  const { data: created } = await admin
+    .from('profiles')
+    .upsert(
+      {
+        id: user.id,
+        username: candidateUsername,
+        display_name: rawDisplay,
+        avatar_url: avatarUrl,
+      },
+      { onConflict: 'id' }
+    )
+    .select('id, username, display_name, avatar_url, role, created_at')
+    .single();
+
+  return created;
+}
+
+// ============================================================================
+// Public Config Endpoint (Safe URL + Publishable Key Only)
+// ============================================================================
+communityRouter.get('/config', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  const cfg = SupabaseService.getPublicConfig();
+  return res.json(cfg);
+});
+
+// ============================================================================
+// Authenticated User Profile Endpoints
+// ============================================================================
+communityRouter.get('/profile', requireAuth, async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (!SupabaseService.isConfigured()) {
+    return res.status(503).json({ success: false, error: 'Supabase not configured.' });
+  }
+  try {
+    const profile = await ensureProfileExists((req as any).supabaseUser);
+    return res.json({ success: true, profile });
+  } catch (err: any) {
+    console.warn('[Community] Profile fetch error:', err?.message);
+    return res.status(500).json({ success: false, error: 'Failed to load profile.' });
+  }
+});
+
+communityRouter.patch('/profile', requireAuth, async (req: Request, res: Response) => {
+  if (!SupabaseService.isConfigured()) {
+    return res.status(503).json({ success: false, error: 'Supabase not configured.' });
+  }
+  try {
+    const user = (req as any).supabaseUser;
+    await ensureProfileExists(user);
+
+    const updates: Record<string, any> = {};
+    if (req.body.username !== undefined) {
+      const username = sanitizeString(req.body.username, 30);
+      if (!VALID_USERNAME.test(username)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_USERNAME',
+          error: 'Username must be 3-30 characters (letters, numbers, and underscores only).',
+        });
+      }
+      updates.username = username;
+    }
+
+    if (req.body.displayName !== undefined) {
+      const displayName = sanitizeString(req.body.displayName, 50);
+      if (!displayName || displayName.length < 1) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_DISPLAY_NAME',
+          error: 'Display name is required (max 50 characters).',
+        });
+      }
+      updates.display_name = displayName;
+    }
+
+    if (req.body.avatarUrl !== undefined) {
+      const avatarRaw = req.body.avatarUrl === null ? '' : sanitizeString(req.body.avatarUrl, 500);
+      if (avatarRaw && !/^https:\/\/.+/i.test(avatarRaw)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_AVATAR_URL',
+          error: 'Avatar URL must start with https:// or be empty.',
+        });
+      }
+      updates.avatar_url = avatarRaw || null;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ success: false, error: 'No valid profile fields provided.' });
+    }
+
+    const admin = SupabaseService.getAdminClient();
+    const { data, error } = await admin
+      .from('profiles')
+      .update(updates)
+      .eq('id', user.id)
+      .select('id, username, display_name, avatar_url, role, created_at')
+      .single();
+
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({
+          success: false,
+          code: 'USERNAME_TAKEN',
+          error: 'This username is already taken. Please choose another.',
+        });
+      }
+      return res.status(400).json({ success: false, error: 'Could not update profile.' });
+    }
+
+    return res.json({ success: true, profile: data });
+  } catch (err: any) {
+    console.warn('[Community] Profile update error:', err?.message);
+    return res.status(500).json({ success: false, error: 'Profile update failed.' });
+  }
+});
+
+// ============================================================================
+// Account-Based Anime Reactions (1=Love, 2=Amazing, 3=Funny, 4=Sad, 5=Angry)
+// ============================================================================
+async function buildReactionSummary(animeId: string, viewerId?: string | null) {
+  const admin = SupabaseService.getAdminClient();
+  const { data, error } = await admin.rpc('get_anime_reaction_summary', {
+    p_anime_id: animeId,
+    p_viewer_id: viewerId || null,
+  });
+
+  if (error) throw error;
+
+  const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let userReaction: number | null = null;
+  let total = 0;
+
+  for (const row of Array.isArray(data) ? data : []) {
+    const code = Number(row.reaction);
+    const cnt = Number(row.total || 0);
+    if (code >= 1 && code <= 5) {
+      counts[code] = cnt;
+      total += cnt;
+      if (row.user_selected) userReaction = code;
+    }
+  }
+
+  return { animeId, counts, userReaction, total };
+}
+
+communityRouter.get('/anime/:animeId/reactions', optionalAuth, async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const animeId = sanitizeString(req.params.animeId, 100);
+  if (!VALID_ANIME_ID.test(animeId)) {
+    return res.status(400).json({ error: 'Invalid anime identifier.' });
+  }
+  if (!SupabaseService.isConfigured()) {
+    return res.json({
+      animeId,
+      counts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+      userReaction: null,
+      total: 0,
+      unavailable: true,
+    });
+  }
+
+  try {
+    const viewerId = (req as any).supabaseUser?.id || null;
+    const summary = await buildReactionSummary(animeId, viewerId);
+    return res.json(summary);
+  } catch (err: any) {
+    console.warn('[Community] Reaction summary error:', err?.message);
+    return res.json({
+      animeId,
+      counts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+      userReaction: null,
+      total: 0,
+      unavailable: true,
+    });
+  }
+});
+
+communityRouter.post('/anime/:animeId/reactions', requireAuth, interactionLimiter, async (req: Request, res: Response) => {
+  const animeId = sanitizeString(req.params.animeId, 100);
+  if (!VALID_ANIME_ID.test(animeId)) {
+    return res.status(400).json({ success: false, error: 'Invalid anime identifier.' });
+  }
+  if (!SupabaseService.isConfigured()) {
+    return res.status(503).json({ success: false, error: 'Community service unavailable.' });
+  }
+
+  const rawReaction = req.body?.reaction;
+  const user = (req as any).supabaseUser;
+  const admin = SupabaseService.getAdminClient();
+
+  try {
+    await ensureProfileExists(user);
+
+    const { data: existing } = await admin
+      .from('anime_reactions')
+      .select('reaction')
+      .eq('user_id', user.id)
+      .eq('anime_id', animeId)
+      .maybeSingle();
+
+    const wantRemove = rawReaction === null || rawReaction === 0;
+    const code = Number(rawReaction);
+
+    if (!wantRemove && (!Number.isInteger(code) || code < 1 || code > 5)) {
+      return res.status(400).json({ success: false, error: 'Reaction must be an integer from 1 to 5.' });
+    }
+
+    if (wantRemove || (existing && Number(existing.reaction) === code)) {
+      await admin
+        .from('anime_reactions')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('anime_id', animeId);
+    } else {
+      await admin
+        .from('anime_reactions')
+        .upsert({ user_id: user.id, anime_id: animeId, reaction: code }, { onConflict: 'user_id,anime_id' });
+    }
+
+    const summary = await buildReactionSummary(animeId, user.id);
+    return res.json({ success: true, ...summary });
+  } catch (err: any) {
+    console.warn('[Community] Reaction write error:', err?.message);
+    return res.status(500).json({ success: false, error: 'Failed to update anime reaction.' });
+  }
+});
+
+// ============================================================================
+// Anime Comments & Replies (Paginated 20/page, Non-N+1, UUID Votes)
+// ============================================================================
+communityRouter.get('/anime/:animeId/comments', optionalAuth, async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const animeId = sanitizeString(req.params.animeId, 100);
+  if (!VALID_ANIME_ID.test(animeId)) {
+    return res.status(400).json({ error: 'Invalid anime identifier.' });
+  }
+  if (!SupabaseService.isConfigured()) {
+    return res.json({ comments: [], totalCount: 0, hasMore: false, unavailable: true });
+  }
+
+  const sort = req.query.sort === 'most_liked' ? 'most_liked' : 'newest';
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit || '20'), 10) || 20, 1), 50);
+  const offset = Math.max(parseInt(String(req.query.offset || '0'), 10) || 0, 0);
+  const parentIdRaw = req.query.parentId ? parseInt(String(req.query.parentId), 10) : null;
+  const parentId = parentIdRaw && !isNaN(parentIdRaw) ? parentIdRaw : null;
+  const viewerId = (req as any).supabaseUser?.id || null;
+
+  try {
+    const admin = SupabaseService.getAdminClient();
+    const { data, error } = await admin.rpc('get_anime_comments_page', {
+      p_anime_id: animeId,
+      p_sort: sort,
+      p_limit: limit,
+      p_offset: offset,
+      p_parent_id: parentId,
+      p_viewer_id: viewerId,
+    });
+
+    if (error) throw error;
+
+    const rows = Array.isArray(data) ? data : [];
+    const totalCount = rows.length > 0 ? Number(rows[0].total_count || rows.length) : 0;
+    const comments = rows.map((r: any) => ({
+      id: Number(r.id),
+      animeId: r.anime_id,
+      userId: r.user_id,
+      parentId: r.parent_id ? Number(r.parent_id) : null,
+      content: r.content,
+      isEdited: Boolean(r.is_edited),
+      createdAt: r.created_at,
+      author: {
+        id: r.user_id,
+        username: r.username,
+        displayName: r.display_name,
+        avatarUrl: r.avatar_url,
+        role: r.user_role || 'user',
+      },
+      likeCount: Number(r.like_count || 0),
+      dislikeCount: Number(r.dislike_count || 0),
+      replyCount: Number(r.reply_count || 0),
+      userVote: Number(r.user_vote || 0) as 1 | -1 | 0,
+      userReported: Boolean(r.user_reported),
+    }));
+
+    return res.json({
+      comments,
+      totalCount,
+      hasMore: offset + comments.length < totalCount,
+    });
+  } catch (err: any) {
+    console.warn('[Community] Comments load error:', err?.message);
+    return res.json({ comments: [], totalCount: 0, hasMore: false, unavailable: true });
+  }
+});
+
+communityRouter.post('/anime/:animeId/comments', requireAuth, commentWriteLimiter, async (req: Request, res: Response) => {
+  const animeId = sanitizeString(req.params.animeId, 100);
+  if (!VALID_ANIME_ID.test(animeId)) {
+    return res.status(400).json({ success: false, error: 'Invalid anime identifier.' });
+  }
+  if (!SupabaseService.isConfigured()) {
+    return res.status(503).json({ success: false, error: 'Community service unavailable.' });
+  }
+
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+  if (!content || content.length < 1 || content.length > 1000) {
+    return res.status(400).json({
+      success: false,
+      error: 'Comment must be between 1 and 1,000 characters.',
+    });
+  }
+
+  const parentIdRaw = req.body?.parentId;
+  const parentId = parentIdRaw !== undefined && parentIdRaw !== null ? Number(parentIdRaw) : null;
+  if (parentId !== null && (!Number.isInteger(parentId) || parentId <= 0)) {
+    return res.status(400).json({ success: false, error: 'Invalid parent comment ID.' });
+  }
+
+  const user = (req as any).supabaseUser;
+  const admin = SupabaseService.getAdminClient();
+
+  try {
+    const profile = await ensureProfileExists(user);
+
+    if (parentId !== null) {
+      const { data: parentRow } = await admin
+        .from('comments')
+        .select('id, anime_id')
+        .eq('id', parentId)
+        .maybeSingle();
+
+      if (!parentRow) {
+        return res.status(404).json({ success: false, error: 'Parent comment not found.' });
+      }
+      if (parentRow.anime_id !== animeId) {
+        return res.status(400).json({ success: false, error: 'Reply must belong to the same anime.' });
+      }
+    }
+
+    const { data: inserted, error } = await admin
+      .from('comments')
+      .insert({
+        anime_id: animeId,
+        user_id: user.id,
+        parent_id: parentId,
+        content,
+      })
+      .select('id, anime_id, user_id, parent_id, content, is_edited, created_at')
+      .single();
+
+    if (error || !inserted) {
+      return res.status(400).json({ success: false, error: error?.message || 'Failed to post comment.' });
+    }
+
+    return res.status(201).json({
+      success: true,
+      comment: {
+        id: Number(inserted.id),
+        animeId: inserted.anime_id,
+        userId: inserted.user_id,
+        parentId: inserted.parent_id ? Number(inserted.parent_id) : null,
+        content: inserted.content,
+        isEdited: Boolean(inserted.is_edited),
+        createdAt: inserted.created_at,
+        author: {
+          id: user.id,
+          username: profile?.username || 'user',
+          displayName: profile?.display_name || 'User',
+          avatarUrl: profile?.avatar_url || null,
+          role: profile?.role || 'user',
+        },
+        likeCount: 0,
+        dislikeCount: 0,
+        replyCount: 0,
+        userVote: 0,
+        userReported: false,
+      },
+    });
+  } catch (err: any) {
+    console.warn('[Community] Post comment error:', err?.message);
+    return res.status(500).json({ success: false, error: 'Failed to create comment.' });
+  }
+});
+
+communityRouter.patch('/comments/:commentId', requireAuth, async (req: Request, res: Response) => {
+  const commentId = Number(req.params.commentId);
+  if (!Number.isInteger(commentId) || commentId <= 0) {
+    return res.status(400).json({ success: false, error: 'Invalid comment ID.' });
+  }
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+  if (!content || content.length > 1000) {
+    return res.status(400).json({ success: false, error: 'Comment must be 1 to 1,000 characters.' });
+  }
+
+  const user = (req as any).supabaseUser;
+  const admin = SupabaseService.getAdminClient();
+
+  try {
+    const { data, error } = await admin
+      .from('comments')
+      .update({ content, is_edited: true })
+      .eq('id', commentId)
+      .eq('user_id', user.id)
+      .select('id, content, is_edited')
+      .maybeSingle();
+
+    if (error || !data) {
+      return res.status(403).json({ success: false, error: 'Unable to edit comment or permission denied.' });
+    }
+
+    return res.json({ success: true, comment: { id: Number(data.id), content: data.content, isEdited: true } });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Failed to edit comment.' });
+  }
+});
+
+communityRouter.delete('/comments/:commentId', requireAuth, async (req: Request, res: Response) => {
+  const commentId = Number(req.params.commentId);
+  if (!Number.isInteger(commentId) || commentId <= 0) {
+    return res.status(400).json({ success: false, error: 'Invalid comment ID.' });
+  }
+
+  const user = (req as any).supabaseUser;
+  const admin = SupabaseService.getAdminClient();
+
+  try {
+    const [{ data: existing }, { data: profile }] = await Promise.all([
+      admin.from('comments').select('id, user_id').eq('id', commentId).maybeSingle(),
+      admin.from('profiles').select('role').eq('id', user.id).maybeSingle(),
+    ]);
+
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Comment not found.' });
+    }
+
+    const isModerator = Boolean(profile && ['admin', 'moderator'].includes(profile.role));
+    if (existing.user_id !== user.id && !isModerator) {
+      return res.status(403).json({ success: false, error: 'You do not have permission to delete this comment.' });
+    }
+
+    const { error } = await admin.from('comments').delete().eq('id', commentId);
+    if (error) {
+      return res.status(500).json({ success: false, error: 'Failed to delete comment.' });
+    }
+
+    return res.json({ success: true, deletedId: commentId });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Failed to delete comment.' });
+  }
+});
+
+// ============================================================================
+// Account-Based Comment Votes (1 = Like, -1 = Dislike, 0/toggle = Remove)
+// ============================================================================
+communityRouter.post('/comments/:commentId/vote', requireAuth, interactionLimiter, async (req: Request, res: Response) => {
+  const commentId = Number(req.params.commentId);
+  if (!Number.isInteger(commentId) || commentId <= 0) {
+    return res.status(400).json({ success: false, error: 'Invalid comment ID.' });
+  }
+
+  const voteVal = Number(req.body?.vote);
+  if (![1, -1, 0].includes(voteVal)) {
+    return res.status(400).json({ success: false, error: 'Vote must be 1 (like), -1 (dislike), or 0 (clear).' });
+  }
+
+  const user = (req as any).supabaseUser;
+  const admin = SupabaseService.getAdminClient();
+
+  try {
+    await ensureProfileExists(user);
+
+    const { data: existing } = await admin
+      .from('comment_votes')
+      .select('vote')
+      .eq('comment_id', commentId)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    let nextVote: 1 | -1 | 0 = 0;
+
+    if (voteVal === 0 || (existing && Number(existing.vote) === voteVal)) {
+      await admin
+        .from('comment_votes')
+        .delete()
+        .eq('comment_id', commentId)
+        .eq('user_id', user.id);
+      nextVote = 0;
+    } else {
+      const { error } = await admin
+        .from('comment_votes')
+        .upsert(
+          { comment_id: commentId, user_id: user.id, vote: voteVal },
+          { onConflict: 'comment_id,user_id' }
+        );
+      if (error) {
+        return res.status(404).json({ success: false, error: 'Comment not found.' });
+      }
+      nextVote = voteVal as 1 | -1;
+    }
+
+    const { data: allVotes } = await admin
+      .from('comment_votes')
+      .select('vote')
+      .eq('comment_id', commentId);
+
+    let likeCount = 0;
+    let dislikeCount = 0;
+    for (const row of allVotes || []) {
+      if (Number(row.vote) === 1) likeCount += 1;
+      else if (Number(row.vote) === -1) dislikeCount += 1;
+    }
+
+    return res.json({
+      success: true,
+      commentId,
+      likeCount,
+      dislikeCount,
+      userVote: nextVote,
+    });
+  } catch (err: any) {
+    console.warn('[Community] Vote error:', err?.message);
+    return res.status(500).json({ success: false, error: 'Failed to update vote.' });
+  }
+});
+
+// ============================================================================
+// Comment Reporting & Server-Verified Moderation
+// ============================================================================
+communityRouter.post('/comments/:commentId/report', requireAuth, reportLimiter, async (req: Request, res: Response) => {
+  const commentId = Number(req.params.commentId);
+  if (!Number.isInteger(commentId) || commentId <= 0) {
+    return res.status(400).json({ success: false, error: 'Invalid comment ID.' });
+  }
+
+  const reason = Number(req.body?.reason);
+  if (!Number.isInteger(reason) || reason < 1 || reason > 5) {
+    return res.status(400).json({ success: false, error: 'Please select a valid report reason (1-5).' });
+  }
+  const details = sanitizeString(req.body?.details || '', 300) || null;
+
+  const user = (req as any).supabaseUser;
+  const admin = SupabaseService.getAdminClient();
+
+  try {
+    await ensureProfileExists(user);
+    const { error } = await admin.from('comment_reports').insert({
+      comment_id: commentId,
+      reporter_id: user.id,
+      reason,
+      details,
+    });
+
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({
+          success: false,
+          code: 'ALREADY_REPORTED',
+          error: 'You have already reported this comment.',
+        });
+      }
+      return res.status(400).json({ success: false, error: 'Failed to submit report.' });
+    }
+
+    return res.status(201).json({ success: true, message: 'Report submitted for moderator review.' });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Failed to submit report.' });
+  }
+});
+
+communityRouter.get('/moderation/reports', requireAuth, requireModerator, async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const statusFilter = req.query.status !== undefined ? Number(req.query.status) : 0;
+  const admin = SupabaseService.getAdminClient();
+
+  try {
+    let query = admin
+      .from('comment_reports')
+      .select(`
+        id,
+        comment_id,
+        reason,
+        details,
+        status,
+        created_at,
+        reporter:profiles!comment_reports_reporter_id_fkey(id, username, display_name),
+        comment:comments!comment_reports_comment_id_fkey(
+          id,
+          anime_id,
+          content,
+          created_at,
+          author:profiles!comments_user_id_fkey(id, username, display_name, avatar_url)
+        )
+      `)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if ([0, 1, 2].includes(statusFilter)) {
+      query = query.eq('status', statusFilter);
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    return res.json({ success: true, reports: data || [] });
+  } catch (err: any) {
+    console.warn('[Moderation] List reports error:', err?.message);
+    return res.status(500).json({ success: false, error: 'Failed to load moderation queue.' });
+  }
+});
+
+communityRouter.post('/moderation/reports/:reportId/resolve', requireAuth, requireModerator, async (req: Request, res: Response) => {
+  const reportId = Number(req.params.reportId);
+  if (!Number.isInteger(reportId) || reportId <= 0) {
+    return res.status(400).json({ success: false, error: 'Invalid report ID.' });
+  }
+
+  const action = req.body?.action;
+  if (!['remove_comment', 'dismiss'].includes(action)) {
+    return res.status(400).json({ success: false, error: 'Invalid moderation action.' });
+  }
+
+  const admin = SupabaseService.getAdminClient();
+
+  try {
+    const { data: report } = await admin
+      .from('comment_reports')
+      .select('id, comment_id')
+      .eq('id', reportId)
+      .maybeSingle();
+
+    if (!report) {
+      return res.status(404).json({ success: false, error: 'Report not found.' });
+    }
+
+    if (action === 'remove_comment') {
+      // Removing the comment automatically cascades to its reports/votes
+      await admin.from('comments').delete().eq('id', report.comment_id);
+      return res.json({ success: true, action: 'remove_comment', reportId });
+    }
+
+    await admin
+      .from('comment_reports')
+      .update({ status: 2 })
+      .eq('id', reportId);
+
+    return res.json({ success: true, action: 'dismiss', reportId });
+  } catch (err: any) {
+    console.warn('[Moderation] Resolve report error:', err?.message);
+    return res.status(500).json({ success: false, error: 'Failed to process moderation action.' });
+  }
+});

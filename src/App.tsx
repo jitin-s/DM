@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { WatchlistProvider } from './context/WatchlistContext';
 import { PreferencesProvider } from './context/PreferencesContext';
+import { AuthProvider } from './context/AuthContext';
 import { NavigationLoadingProvider } from './context/NavigationLoadingContext';
 import { Layout } from './components/layout/Layout';
 import { ScrollToTop } from './components/common/ScrollToTop';
@@ -27,6 +28,7 @@ const SchedulePage = lazy(() => import('./pages/SchedulePage').then(m => ({ defa
 const SearchPage = lazy(() => import('./pages/SearchPage').then(m => ({ default: m.SearchPage })));
 const WatchlistPage = lazy(() => import('./pages/WatchlistPage').then(m => ({ default: m.WatchlistPage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then(m => ({ default: m.AdminPage })));
+const AuthCallbackPage = lazy(() => import('./pages/AuthCallbackPage').then(m => ({ default: m.AuthCallbackPage })));
 
 const PageLoadingFallback: React.FC = () => <CatalogPageSkeleton />;
 
@@ -56,8 +58,9 @@ export const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <PreferencesProvider>
-        <WatchlistProvider>
-          <BrowserRouter>
+        <AuthProvider>
+          <WatchlistProvider>
+            <BrowserRouter>
             <NavigationLoadingProvider>
               <ScrollToTop />
               <Routes>
@@ -155,6 +158,14 @@ export const App: React.FC = () => {
               <Route path="register" element={<Navigate to="/" replace />} />
               <Route path="profile" element={<Navigate to="/" replace />} />
               <Route
+                path="auth/callback"
+                element={
+                  <Suspense fallback={<PageLoadingFallback />}>
+                    <AuthCallbackPage />
+                  </Suspense>
+                }
+              />
+              <Route
                 path="admin"
                 element={
                   <Suspense fallback={<PageLoadingFallback />}>
@@ -170,6 +181,7 @@ export const App: React.FC = () => {
             </NavigationLoadingProvider>
           </BrowserRouter>
         </WatchlistProvider>
+        </AuthProvider>
       </PreferencesProvider>
     </ErrorBoundary>
   );

@@ -16,6 +16,7 @@ import { api } from '../services/api';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Link } from 'react-router-dom';
+import { ModerationQueueSection } from '../components/community/ModerationQueueSection';
 
 export const AdminPage: React.FC = () => {
   const [stats, setStats] = useState<any>(null);
@@ -162,6 +163,9 @@ export const AdminPage: React.FC = () => {
             <span>{message.text}</span>
           </div>
         )}
+
+        {/* Community Flagged Comments Moderation Queue (Server-Verified Moderators & Admins Only) */}
+        <ModerationQueueSection />
 
         {/* 1. Statistics Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
