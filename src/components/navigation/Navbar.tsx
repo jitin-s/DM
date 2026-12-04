@@ -38,7 +38,6 @@ interface NavbarProps {
 const PRIMARY_NAV_LINKS = [
   { name: 'Home', path: '/', wideOnly: false },
   { name: 'Movies', path: '/movies', wideOnly: false },
-  { name: 'TV Series', path: '/filter?format=TV', wideOnly: false },
   { name: 'Most Popular', path: '/filter?sort=popularity', wideOnly: false },
   { name: 'Recently Added', path: '/filter?sort=recently_added', wideOnly: true },
   { name: 'Upcoming', path: '/filter?status=NOT_YET_RELEASED', wideOnly: true },
