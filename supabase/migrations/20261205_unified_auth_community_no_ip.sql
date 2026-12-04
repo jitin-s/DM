@@ -135,7 +135,10 @@ BEGIN
     SELECT 1 FROM pg_index i
     JOIN pg_class c ON c.oid = i.indrelid
     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
-    WHERE c.relname = 'anime_reactions' AND i.indisprimary AND a.attname = 'user_id'
+    WHERE c.relnamespace = 'public'::regnamespace
+      AND c.relname = 'anime_reactions'
+      AND i.indisprimary
+      AND a.attname = 'user_id'
   ) THEN
     ALTER TABLE public.anime_reactions DROP CONSTRAINT IF EXISTS anime_reactions_unique_user_anime;
     ALTER TABLE public.anime_reactions ADD CONSTRAINT anime_reactions_unique_user_anime PRIMARY KEY (anime_id, user_id);
@@ -198,6 +201,17 @@ CREATE TABLE IF NOT EXISTS public.comment_reports (
 CREATE INDEX IF NOT EXISTS idx_comment_reports_pending
   ON public.comment_reports (created_at DESC)
   WHERE status = 0;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE table_schema = 'public' AND table_name = 'comment_reports' AND constraint_name = 'comment_reports_reporter_profile_fkey'
+  ) THEN
+    ALTER TABLE public.comment_reports
+      ADD CONSTRAINT comment_reports_reporter_profile_fkey FOREIGN KEY (reporter_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+  END IF;
+END $$;
 
 DROP INDEX IF EXISTS public.idx_comment_reports_status_created;
 
