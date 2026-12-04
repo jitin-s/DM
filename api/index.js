@@ -298,11 +298,10 @@ var SupabaseService = class {
 import crypto from "crypto";
 var DEFAULT_ADMIN_EMAIL_HASHES = /* @__PURE__ */ new Set([
   "429aba9735427d06353168a941a2b63996be7204cfa524a5da467f432eccb0d1",
-  "ed413f209a92a72b9273ce4230072e94bca68c466c8985286a77cfc818f6e860"
-]);
-var DEFAULT_VIP_ONLY_EMAIL_HASHES = /* @__PURE__ */ new Set([
+  "ed413f209a92a72b9273ce4230072e94bca68c466c8985286a77cfc818f6e860",
   "7acad89c1c17bcb02934f7c979399a05c26b093db4422543b550adaeff326786"
 ]);
+var DEFAULT_VIP_ONLY_EMAIL_HASHES = /* @__PURE__ */ new Set();
 function hashNormalizedEmail(email) {
   const normalized = String(email || "").trim().toLowerCase();
   if (!normalized) return "";

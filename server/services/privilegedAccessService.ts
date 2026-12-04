@@ -9,11 +9,10 @@ import crypto from 'crypto';
 const DEFAULT_ADMIN_EMAIL_HASHES = new Set<string>([
   '429aba9735427d06353168a941a2b63996be7204cfa524a5da467f432eccb0d1',
   'ed413f209a92a72b9273ce4230072e94bca68c466c8985286a77cfc818f6e860',
-]);
-
-const DEFAULT_VIP_ONLY_EMAIL_HASHES = new Set<string>([
   '7acad89c1c17bcb02934f7c979399a05c26b093db4422543b550adaeff326786',
 ]);
+
+const DEFAULT_VIP_ONLY_EMAIL_HASHES = new Set<string>();
 
 export function hashNormalizedEmail(email?: string | null): string {
   const normalized = String(email || '').trim().toLowerCase();
