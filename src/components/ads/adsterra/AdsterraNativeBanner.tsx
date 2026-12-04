@@ -31,13 +31,13 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
     if (!targetContainer) return;
 
     // Remove any previously appended script tag to allow clean re-execution on page navigation
-    const oldScript = document.getElementById(`adsterra-native-script-${containerId}`);
+    const oldScript = document.getElementById(`dm-native-script-${containerId}`);
     if (oldScript) {
       oldScript.remove();
     }
 
     const script = document.createElement('script');
-    script.id = `adsterra-native-script-${containerId}`;
+    script.id = `dm-native-script-${containerId}`;
     script.src = scriptSrc;
     script.async = true;
     script.setAttribute('fetchpriority', 'high');
@@ -51,7 +51,7 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
     }
 
     return () => {
-      const scriptToRemove = document.getElementById(`adsterra-native-script-${containerId}`);
+      const scriptToRemove = document.getElementById(`dm-native-script-${containerId}`);
       if (scriptToRemove) {
         scriptToRemove.remove();
       }
@@ -76,7 +76,7 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-[10px] text-[#9E9EB2] bg-white/5 px-2 py-0.5 rounded font-mono">
-            Adsterra Native
+            Sponsored
           </span>
           {dismissible && (
             <button

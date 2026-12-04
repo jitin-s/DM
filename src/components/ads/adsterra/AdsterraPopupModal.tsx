@@ -3,7 +3,7 @@ import { X, Sparkles, ExternalLink, ShieldCheck } from 'lucide-react';
 import { ADS_ENABLED, AD_CONFIG, ADSTERRA_SMARTLINK } from '../../../config/adsConfig';
 
 const POPUP_COOLDOWN_MS = 3 * 60 * 1000; // 3 minutes cooldown after user cuts/closes popup
-const POPUP_STORAGE_KEY = 'dm_adsterra_popup_closed_at';
+const POPUP_STORAGE_KEY = 'dm_sponsored_popup_closed_at';
 
 /**
  * AdsterraPopupModal
@@ -158,7 +158,7 @@ export const AdsterraPopupModal: React.FC = () => {
           <div className="w-full flex items-center justify-between text-[11px] text-[#8E8EA8] pt-0.5">
             <span className="flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              Safe Adsterra Sponsor
+              Verified Sponsor
             </span>
             <button
               type="button"

@@ -15,6 +15,8 @@ import {
   AlertCircle,
   Check,
   X,
+  Lock,
+  LogIn,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -792,74 +794,88 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({ animeId }) => 
         </div>
       </div>
 
-      {/* Comment Composer */}
-      <form
-        onSubmit={handleSubmit}
-        className="rounded-2xl bg-[#121218] border border-white/[0.08] p-4 space-y-3 shadow-lg"
-      >
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-full overflow-hidden bg-[#1E1E2B] border border-white/10 shrink-0 flex items-center justify-center">
-            {profile?.avatarUrl ? (
-              <img src={profile.avatarUrl} alt={profile.displayName} className="w-full h-full object-cover" />
-            ) : (
-              <User className="w-4 h-4 text-[#9E9EB2]" />
-            )}
+      {/* Comment Composer (Authenticated Users Only — Public Read-Only Banner for Guests) */}
+      {user ? (
+        <form
+          onSubmit={handleSubmit}
+          className="rounded-2xl bg-[#121218] border border-white/[0.08] p-4 space-y-3 shadow-lg"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-full overflow-hidden bg-[#1E1E2B] border border-white/10 shrink-0 flex items-center justify-center">
+              {profile?.avatarUrl ? (
+                <img src={profile.avatarUrl} alt={profile.displayName} className="w-full h-full object-cover" />
+              ) : (
+                <User className="w-4 h-4 text-[#9E9EB2]" />
+              )}
+            </div>
+            <span className="text-xs font-bold text-white">
+              {profile ? `${profile.displayName} (@${profile.username})` : user.email || 'Signed-in Member'}
+            </span>
           </div>
-          <span className="text-xs font-bold text-white">
-            {profile ? `${profile.displayName} (@${profile.username})` : 'Join the discussion'}
-          </span>
-          {!user && (
-            <button
-              type="button"
-              onClick={() => openAuthModal('login')}
-              className="ml-auto text-xs font-bold text-[#F01428] hover:underline cursor-pointer"
-            >
-              Sign In to Comment
-            </button>
+
+          <textarea
+            value={newComment}
+            onChange={e => {
+              setNewComment(e.target.value);
+              if (errorMsg) setErrorMsg(null);
+            }}
+            maxLength={1000}
+            rows={3}
+            placeholder="Share your thoughts about this anime (no spoilers without warning)..."
+            className="w-full p-3 rounded-xl bg-[#171722] border border-white/10 focus:border-[#F01428] text-xs sm:text-sm text-white placeholder-[#646478] focus:outline-none resize-y"
+          />
+
+          {errorMsg && (
+            <p className="text-xs text-red-400 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {errorMsg}
+            </p>
           )}
-        </div>
 
-        <textarea
-          value={newComment}
-          onChange={e => {
-            setNewComment(e.target.value);
-            if (errorMsg) setErrorMsg(null);
-          }}
-          maxLength={1000}
-          rows={3}
-          placeholder={
-            user
-              ? 'Share your thoughts about this anime (no spoilers without warning)...'
-              : 'Write a comment — clicking Post Comment will prompt you to sign in...'
-          }
-          className="w-full p-3 rounded-xl bg-[#171722] border border-white/10 focus:border-[#F01428] text-xs sm:text-sm text-white placeholder-[#646478] focus:outline-none resize-y"
-        />
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`text-[11px] tabular-nums ${
+                newComment.length > 900 ? 'text-amber-400 font-bold' : 'text-[#7A7A90]'
+              }`}
+            >
+              {newComment.length} / 1,000 characters
+            </span>
 
-        {errorMsg && (
-          <p className="text-xs text-red-400 flex items-center gap-1.5">
-            <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {errorMsg}
-          </p>
-        )}
-
-        <div className="flex items-center justify-between gap-2">
-          <span
-            className={`text-[11px] tabular-nums ${
-              newComment.length > 900 ? 'text-amber-400 font-bold' : 'text-[#7A7A90]'
-            }`}
-          >
-            {newComment.length} / 1,000 characters
-          </span>
+            <button
+              type="submit"
+              disabled={posting}
+              className="h-9 px-4 rounded-xl bg-[#F01428] hover:bg-[#D01020] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-[#F01428]/20"
+            >
+              {posting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <span>Post Comment</span>
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="rounded-2xl bg-[#121218] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-lg">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#F01428]/15 border border-[#F01428]/30 flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4 text-[#F01428]" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs sm:text-sm font-bold text-white">
+                Sign in to join the conversation
+              </p>
+              <p className="text-[11px] sm:text-xs text-[#9E9EB2]">
+                Comments are visible to everyone, and signed-in members can post comments, replies, and votes.
+              </p>
+            </div>
+          </div>
 
           <button
-            type="submit"
-            disabled={posting}
-            className="h-9 px-4 rounded-xl bg-[#F01428] hover:bg-[#D01020] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-[#F01428]/20"
+            type="button"
+            onClick={() => openAuthModal('login', undefined, 'Sign in to post a comment on DevilMotion.')}
+            className="h-9 px-4 rounded-xl bg-[#F01428] hover:bg-[#D01020] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-[#F01428]/25 shrink-0"
           >
-            {posting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            <span>Post Comment</span>
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Sign In to Comment</span>
           </button>
         </div>
-      </form>
+      )}
 
       {/* Comments Feed */}
       {unavailable ? (

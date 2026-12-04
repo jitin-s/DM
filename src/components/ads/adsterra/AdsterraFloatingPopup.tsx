@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Crown, ExternalLink, Sparkles } from 'lucide-react';
 import { ADS_ENABLED, AD_CONFIG, ADSTERRA_SMARTLINK } from '../../../config/adsConfig';
 
-const FLOATING_DISMISSED_KEY = 'dm_adsterra_floating_dismissed';
+const FLOATING_DISMISSED_KEY = 'dm_sponsored_floating_dismissed';
 
 /**
  * AdsterraFloatingPopup

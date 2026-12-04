@@ -242,7 +242,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
             </Link>
 
             {/* Desktop Inline Search Bar with Integrated Filter Pill & Suggestions */}
-            <div ref={searchBoxRef} className="relative hidden xl:block w-[160px] min-[1420px]:w-[235px] shrink-0">
+            <div ref={searchBoxRef} className="relative hidden xl:block w-[152px] min-[1420px]:w-[235px] shrink-0">
               <form
                 onSubmit={handleInlineSubmit}
                 className="h-9 flex items-center bg-[#14141D] hover:bg-[#181823] border border-white/10 focus-within:border-[#F01428]/70 rounded-lg px-2.5 transition-colors shadow-inner"
@@ -366,7 +366,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                     else if (link.path === '/schedule') api.preloadRouteChunk('schedule');
                     else if (link.path.startsWith('/filter')) api.preloadRouteChunk('filter');
                   }}
-                  className={`relative h-9 items-center justify-center px-2 min-[1420px]:px-2.5 text-xs font-semibold leading-none rounded-lg transition-all duration-150 whitespace-nowrap ${
+                  className={`relative h-9 items-center justify-center px-2 min-[1420px]:px-2.5 text-xs font-semibold leading-none rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 ${
                     link.wideOnly ? 'hidden min-[1420px]:inline-flex' : 'inline-flex'
                   } ${
                     active
@@ -374,7 +374,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                       : 'text-[#A8A8BC] hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
-                  <span>{link.name}</span>
+                  <span className="leading-none">{link.name}</span>
                   {active && (
                     <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-4 h-0.5 bg-[#F01428] rounded-full shadow-[0_0_8px_#F01428]" />
                   )}
@@ -386,10 +386,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
               onClick={handleRandomAnime}
               disabled={isPickingRandom}
               title="Open Random Anime"
-              className="h-9 inline-flex items-center justify-center gap-1.5 px-2 min-[1420px]:px-2.5 text-xs font-semibold leading-none rounded-lg text-[#A8A8BC] hover:text-white hover:bg-white/[0.05] transition-all duration-150 cursor-pointer whitespace-nowrap active:scale-95"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-2 min-[1420px]:px-2.5 text-xs font-semibold leading-none rounded-lg text-[#A8A8BC] hover:text-white hover:bg-white/[0.05] transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 active:scale-95"
             >
               <Shuffle className={`w-3.5 h-3.5 text-[#F01428] shrink-0 ${isPickingRandom ? 'animate-spin' : ''}`} />
-              <span className="hidden min-[1420px]:inline">Random</span>
+              <span className="leading-none">Random</span>
             </button>
           </nav>
 
