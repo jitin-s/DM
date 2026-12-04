@@ -12,11 +12,14 @@ import {
   Radio,
   MessageSquare,
   User,
+  Crown,
+  ShieldCheck,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { AnimeItem } from '../types/anime';
 import { useWatchlist } from '../context/WatchlistContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useAuth } from '../context/AuthContext';
 import { HeroCarousel } from '../components/hero/HeroCarousel';
 import { TrendingSection } from '../components/sections/TrendingSection';
 import { FeaturedColumnsSection } from '../components/sections/FeaturedColumnsSection';
@@ -29,6 +32,7 @@ import { AdsterraNativeBanner, AdsterraBanner300x250, AdsterraSmartlinkButton } 
 export const HomePage: React.FC = () => {
   const { historyItems } = useWatchlist();
   const { settings } = usePreferences();
+  const { authState, profile, isPremium, isAdmin } = useAuth();
   const [recentComments, setRecentComments] = useState<any[]>([]);
   const [trending, setTrending] = useState<AnimeItem[]>([]);
   const [popular, setPopular] = useState<AnimeItem[]>([]);
@@ -127,14 +131,63 @@ export const HomePage: React.FC = () => {
       {/* 1. Featured Anime Spotlight Carousel */}
       <HeroCarousel items={trending.slice(0, 8)} />
 
-      {/* 1.2 DevilMotion Anime Decree Ticker & VIP Smartlink */}
+      {/* 1.2 DevilMotion Anime Decree Ticker & VIP Smartlink / Respectful Sanctuary Greeting */}
       <AnimeQuoteTicker />
 
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4">
-        <AdsterraSmartlinkButton
-          variant="banner"
-          label="⚡ Connect to VIP 4K Stream Node — Ultra High Speed & Buffer-Free"
-        />
+        {isPremium ? (
+          <div className="rounded-2xl bg-gradient-to-r from-[#1A1420] via-[#171422] to-[#1D1612] border border-amber-400/35 p-4 sm:p-5 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-[#F01428] flex items-center justify-center shrink-0 shadow-md shadow-amber-500/20">
+                <Crown className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                    Royal VIP • 100% Ad-Free
+                  </span>
+                  {isAdmin && (
+                    <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-[#F01428]/20 text-[#FF6B7B] border border-[#F01428]/40 inline-flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3" />
+                      Administrator
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm sm:text-base font-bold text-white mt-1">
+                  Namaste &amp; Warm Welcome, {isAdmin ? 'Honorable Administrator' : 'Royal Guest'}{' '}
+                  <span className="text-amber-300">{profile?.displayName || profile?.username}</span>.
+                </p>
+                <p className="text-xs text-[#C4C4D4]">
+                  Wishing you a peaceful, ad-free anime experience across DevilMotion — thank you for guiding our community with kindness and respect.
+                </p>
+              </div>
+            </div>
+            {isAdmin && (
+              <Link
+                to="/admin"
+                className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                <span>Open Admin Console</span>
+              </Link>
+            )}
+          </div>
+        ) : (
+          <>
+            {authState === 'LOGGED_IN' && profile && (
+              <div className="mb-3 px-4 py-2.5 rounded-xl bg-[#12121A] border border-white/[0.08] flex items-center justify-between gap-2 text-xs text-[#D0D0E0]">
+                <span>
+                  Warm greetings, <strong className="text-white">{profile.displayName || profile.username}</strong> — welcome back to DevilMotion!
+                </span>
+                <span className="text-[11px] text-[#8E8EA4] hidden sm:inline">Enjoy your anime journey respectfully</span>
+              </div>
+            )}
+            <AdsterraSmartlinkButton
+              variant="banner"
+              label="⚡ Connect to VIP 4K Stream Node — Ultra High Speed & Buffer-Free"
+            />
+          </>
+        )}
       </div>
 
       {/* 2. HiAnime-Style Numbered Trending Horizontal Carousel */}

@@ -11,10 +11,14 @@ import {
   Calendar,
   Link2,
   Sliders,
+  Crown,
+  Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth, saveOAuthReturnPath } from '../../context/AuthContext';
 import { usePreferences, UserProfileSettings } from '../../context/PreferencesContext';
 import { getSupabaseClient } from '../../lib/supabaseClient';
+import { AvatarWithFrame, AVATAR_FRAME_OPTIONS } from '../common/AvatarWithFrame';
 
 interface SettingToggleRowProps {
   label: string;
@@ -57,6 +61,8 @@ export const ProfileModal: React.FC = () => {
     authState,
     user,
     profile,
+    isPremium,
+    isAdmin,
     isProfileModalOpen,
     closeProfileModal,
     updateProfile,
@@ -157,20 +163,24 @@ export const ProfileModal: React.FC = () => {
       >
         <div className="flex items-center justify-between px-5 py-4 bg-[#161622] border-b border-white/[0.08]">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-full overflow-hidden bg-[#1D1D2B] border border-white/15 shrink-0 flex items-center justify-center">
-              {(avatarUrl || profile.avatarUrl) ? (
-                <img
-                  src={avatarUrl || profile.avatarUrl || ''}
-                  alt={profile.displayName}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <User className="w-5 h-5 text-[#9E9EB2]" />
-              )}
-            </div>
+            <AvatarWithFrame
+              avatarUrl={avatarUrl || profile.avatarUrl}
+              alt={profile.displayName}
+              sizeClass="w-11 h-11"
+              iconClass="w-5 h-5 text-[#9E9EB2]"
+              isPremium={isPremium}
+              frame={draftSettings.avatarFrame}
+              showCrown={isPremium}
+            />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-black text-white font-heading truncate">{profile.displayName}</h2>
+                {isPremium && (
+                  <span className="px-2 py-0.5 rounded bg-gradient-to-r from-amber-500/25 to-[#F01428]/25 text-amber-200 border border-amber-400/45 text-[10px] font-black uppercase inline-flex items-center gap-1">
+                    <Crown className="w-3 h-3 text-amber-300" />
+                    Royal VIP
+                  </span>
+                )}
                 {profile.role !== 'user' && (
                   <span className="px-2 py-0.5 rounded bg-[#F01428]/20 text-[#FF5D6E] border border-[#F01428]/30 text-[10px] font-bold uppercase">
                     {profile.role}
@@ -220,6 +230,31 @@ export const ProfileModal: React.FC = () => {
         </div>
 
         <div className="p-5 space-y-5 max-h-[76vh] overflow-y-auto custom-scrollbar">
+          {(isPremium || isAdmin) && (
+            <div className="p-3.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-[#F01428]/10 to-amber-500/15 border border-amber-400/35 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-amber-200">
+                <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>
+                  Warm Greetings, {isAdmin ? 'Honorable Administrator' : 'Royal VIP'} {profile.displayName}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#E4E4F0] leading-relaxed">
+                Your Google-verified DevilMotion Royal VIP Sanctuary is active — 100% ad-free streaming across all platforms, enhanced cinema controls, extended history, and exclusive frames.
+              </p>
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {['100% Ad-Free', 'Exclusive Avatar Frames', 'Cinema Focus Mode', '100 History Slots', 'Admin Stewardship'].map(perk => (
+                  <span
+                    key={perk}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/35 border border-amber-400/25 text-[10px] font-semibold text-amber-200"
+                  >
+                    <ShieldCheck className="w-3 h-3 text-emerald-400" />
+                    {perk}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {feedback && (
             <div
               className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
@@ -275,6 +310,46 @@ export const ProfileModal: React.FC = () => {
                     className="w-full h-10 px-3 rounded-xl bg-[#181823] border border-white/10 focus:border-[#F01428] text-sm text-white placeholder-[#646478] focus:outline-none"
                   />
                 </div>
+
+                {isPremium && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-amber-200">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Exclusive VIP Avatar Frames</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {AVATAR_FRAME_OPTIONS.map(frameOption => {
+                        const selected = (draftSettings.avatarFrame || 'royal_gold') === frameOption.id;
+                        return (
+                          <button
+                            key={frameOption.id}
+                            type="button"
+                            onClick={() =>
+                              setDraftSettings(s => ({ ...s, avatarFrame: frameOption.id }))
+                            }
+                            className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                              selected
+                                ? 'bg-amber-500/15 border-amber-400/60 text-white'
+                                : 'bg-[#161621] border-white/[0.06] hover:border-white/20 text-[#C4C4D4]'
+                            }`}
+                          >
+                            <AvatarWithFrame
+                              avatarUrl={avatarUrl || profile.avatarUrl}
+                              alt={frameOption.label}
+                              sizeClass="w-8 h-8"
+                              isPremium={true}
+                              frame={frameOption.id}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">{frameOption.label}</div>
+                              <div className="text-[10px] text-[#8E8EA4] truncate">{frameOption.description}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {profile.createdAt && (
                   <div className="flex items-center gap-1.5 text-[11px] text-[#8E8EA4]">

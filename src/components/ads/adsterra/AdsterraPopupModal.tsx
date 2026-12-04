@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Sparkles, ExternalLink, ShieldCheck } from 'lucide-react';
 import { ADS_ENABLED, AD_CONFIG, ADSTERRA_SMARTLINK } from '../../../config/adsConfig';
+import { useAuth } from '../../../context/AuthContext';
 
 const POPUP_COOLDOWN_MS = 3 * 60 * 1000; // 3 minutes cooldown after user cuts/closes popup
 const POPUP_STORAGE_KEY = 'dm_sponsored_popup_closed_at';
@@ -9,13 +10,17 @@ const POPUP_STORAGE_KEY = 'dm_sponsored_popup_closed_at';
  * AdsterraPopupModal
  * Responsive on-page popup ad displaying the Adsterra 300x250 Anti-Adblock Banner
  * plus a Smartlink CTA, complete with a prominent Cut (X) close option.
- * Never hijacks clicks or opens new tabs unless user explicitly clicks the ad CTA.
+ * Automatically disabled for verified Royal VIP accounts.
  */
 export const AdsterraPopupModal: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const { isPremium } = useAuth();
 
   useEffect(() => {
-    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled) return;
+    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium) {
+      setIsOpen(false);
+      return;
+    }
 
     try {
       const lastClosed = sessionStorage.getItem(POPUP_STORAGE_KEY);
@@ -31,7 +36,7 @@ export const AdsterraPopupModal: React.FC = () => {
     }, 2500);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [isPremium]);
 
   const handleClose = () => {
     setIsOpen(false);
@@ -51,7 +56,7 @@ export const AdsterraPopupModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen]);
 
-  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || !isOpen) return null;
+  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium || !isOpen) return null;
 
   const { key, script, width, height } = AD_CONFIG.adsterra.banner300x250;
 

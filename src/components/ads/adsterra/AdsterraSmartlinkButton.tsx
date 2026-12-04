@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { ExternalLink, Flame, Sparkles, Download, Zap, Crown, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ExternalLink, Flame, Sparkles, Download, Zap, Crown, X, ShieldCheck } from 'lucide-react';
 import { ADS_ENABLED, ADSTERRA_SMARTLINK } from '../../../config/adsConfig';
+import { useAuth } from '../../../context/AuthContext';
 
 interface AdsterraSmartlinkButtonProps {
   variant?: 'server' | 'download' | 'nav' | 'details' | 'banner';
@@ -16,6 +18,44 @@ export const AdsterraSmartlinkButton: React.FC<AdsterraSmartlinkButtonProps> = (
   dismissible = true,
 }) => {
   const [dismissed, setDismissed] = useState(false);
+  const { isPremium, isAdmin, openProfileModal } = useAuth();
+
+  if (isPremium) {
+    if (variant === 'nav') {
+      const badgeClass = `h-9 items-center justify-center gap-1.5 px-3 text-xs font-extrabold leading-none whitespace-nowrap rounded-lg border border-amber-400/50 bg-gradient-to-r from-amber-500/20 via-[#F01428]/20 to-amber-500/20 text-amber-200 hover:text-white hover:border-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.28)] transition-all duration-150 shrink-0 ${
+        className.includes('flex') || className.includes('hidden') ? className : `inline-flex ${className}`
+      }`;
+
+      if (isAdmin) {
+        return (
+          <Link
+            to="/admin"
+            className={badgeClass}
+            title="Royal VIP Ad-Free Active • Open Admin Operations Console"
+          >
+            <Crown className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
+            <span className="leading-none">VIP ADMIN</span>
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+          </Link>
+        );
+      }
+
+      return (
+        <button
+          type="button"
+          onClick={openProfileModal}
+          className={`${badgeClass} cursor-pointer`}
+          title="DevilMotion Royal VIP — 100% Ad-Free Active"
+        >
+          <Crown className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
+          <span className="leading-none">ROYAL VIP</span>
+        </button>
+      );
+    }
+
+    // Completely Ad-Free on banners, details, downloads, and server selectors
+    return null;
+  }
 
   if (!ADS_ENABLED || (variant === 'banner' && dismissed)) return null;
 

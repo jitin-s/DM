@@ -1,12 +1,19 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { SupabaseService } from '../services/supabaseService';
 import { sanitizeString } from '../middleware/security';
+import {
+  isVerifiedPrivilegedGoogleUser,
+  PRIVILEGED_PREMIUM_TIER,
+  VALID_AVATAR_FRAMES,
+} from '../services/privilegedAccessService';
 
 export const communityRouter = Router();
 
 const VALID_ANIME_ID = /^[a-zA-Z0-9:_-]{1,40}$/;
 const VALID_EPISODE_ID = /^[a-zA-Z0-9:_-]{3,80}$/;
 const VALID_USERNAME = /^[a-zA-Z0-9_]{3,20}$/;
+
+export type AvatarFrameId = 'none' | 'royal_gold' | 'crimson_oni' | 'celestial_aura' | 'obsidian_crown';
 
 export interface ProfileSettings {
   autoNext: boolean;
@@ -20,6 +27,7 @@ export interface ProfileSettings {
   publicActivities: boolean;
   publicFriendsList: boolean;
   publicFrames: boolean;
+  avatarFrame: AvatarFrameId;
 }
 
 const DEFAULT_PROFILE_SETTINGS: ProfileSettings = {
@@ -34,9 +42,22 @@ const DEFAULT_PROFILE_SETTINGS: ProfileSettings = {
   publicActivities: true,
   publicFriendsList: true,
   publicFrames: true,
+  avatarFrame: 'none',
 };
 
-function sanitizeProfileSettings(raw: unknown, base: ProfileSettings = DEFAULT_PROFILE_SETTINGS): ProfileSettings {
+function resolveAvatarFrame(rawFrame: unknown, isPremium: boolean, fallback: AvatarFrameId = 'none'): AvatarFrameId {
+  if (!isPremium) return 'none';
+  if (typeof rawFrame === 'string' && VALID_AVATAR_FRAMES.has(rawFrame)) {
+    return rawFrame as AvatarFrameId;
+  }
+  return fallback !== 'none' ? fallback : 'royal_gold';
+}
+
+function sanitizeProfileSettings(
+  raw: unknown,
+  base: ProfileSettings = DEFAULT_PROFILE_SETTINGS,
+  isPremium = false
+): ProfileSettings {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   return {
     autoNext: typeof src.autoNext === 'boolean' ? src.autoNext : base.autoNext,
@@ -50,6 +71,7 @@ function sanitizeProfileSettings(raw: unknown, base: ProfileSettings = DEFAULT_P
     publicActivities: typeof src.publicActivities === 'boolean' ? src.publicActivities : base.publicActivities,
     publicFriendsList: typeof src.publicFriendsList === 'boolean' ? src.publicFriendsList : base.publicFriendsList,
     publicFrames: typeof src.publicFrames === 'boolean' ? src.publicFrames : base.publicFrames,
+    avatarFrame: resolveAvatarFrame(src.avatarFrame, isPremium, base.avatarFrame),
   };
 }
 
@@ -183,6 +205,12 @@ async function requireModerator(req: Request, res: Response, next: NextFunction)
   }
 
   try {
+    if (isVerifiedPrivilegedGoogleUser(user)) {
+      await ensureProfileExists(user);
+      (req as any).moderatorRole = 'admin';
+      return next();
+    }
+
     const admin = SupabaseService.getAdminClient();
     const { data: profile, error } = await admin
       .from('profiles')
@@ -207,13 +235,15 @@ async function requireModerator(req: Request, res: Response, next: NextFunction)
 
 async function ensureProfileExists(user: any) {
   const admin = SupabaseService.getAdminClient();
+  const isPrivilegedGoogle = isVerifiedPrivilegedGoogleUser(user);
+
   let existingRes = await admin
     .from('profiles')
-    .select('id, username, display_name, avatar_url, role, settings, created_at')
+    .select('id, username, display_name, avatar_url, role, is_premium, premium_tier, settings, created_at')
     .eq('id', user.id)
     .maybeSingle();
 
-  if (existingRes.error && existingRes.error.message?.includes('settings')) {
+  if (existingRes.error && (existingRes.error.message?.includes('is_premium') || existingRes.error.message?.includes('settings'))) {
     existingRes = await admin
       .from('profiles')
       .select('id, username, display_name, avatar_url, role, created_at')
@@ -222,9 +252,40 @@ async function ensureProfileExists(user: any) {
   }
 
   if (existingRes.data) {
+    const row = existingRes.data as any;
+    const expectedRole = isPrivilegedGoogle ? 'admin' : row.role;
+    const expectedPremium = isPrivilegedGoogle;
+    const expectedTier = isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null;
+
+    if (
+      (isPrivilegedGoogle && (row.role !== 'admin' || row.is_premium !== true || row.premium_tier !== PRIVILEGED_PREMIUM_TIER)) ||
+      (!isPrivilegedGoogle && row.is_premium === true)
+    ) {
+      await admin
+        .from('profiles')
+        .update({
+          role: expectedRole,
+          is_premium: expectedPremium,
+          premium_tier: expectedTier,
+        })
+        .eq('id', user.id)
+        .then(
+          () => {},
+          () => {}
+        );
+    }
+
+    const sanitizedSettings = sanitizeProfileSettings(row.settings, DEFAULT_PROFILE_SETTINGS, isPrivilegedGoogle);
     return {
-      ...existingRes.data,
-      settings: sanitizeProfileSettings((existingRes.data as any).settings),
+      id: row.id,
+      username: row.username,
+      display_name: row.display_name,
+      avatar_url: row.avatar_url,
+      role: expectedRole,
+      is_premium: isPrivilegedGoogle,
+      premium_tier: expectedTier,
+      settings: sanitizedSettings,
+      created_at: row.created_at,
     };
   }
 
@@ -247,6 +308,8 @@ async function ensureProfileExists(user: any) {
   const uniqueSuffix = String(user.id).replace(/-/g, '').slice(0, 6);
   const candidateUsername = `${safeSlug}_${uniqueSuffix}`.slice(0, 20);
   const avatarUrl = meta.avatar_url || meta.picture || null;
+  const initialRole = isPrivilegedGoogle ? 'admin' : 'user';
+  const initialTier = isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null;
 
   let createdRes = await admin
     .from('profiles')
@@ -256,13 +319,16 @@ async function ensureProfileExists(user: any) {
         username: candidateUsername,
         display_name: rawDisplay,
         avatar_url: avatarUrl,
+        role: initialRole,
+        is_premium: isPrivilegedGoogle,
+        premium_tier: initialTier,
       },
       { onConflict: 'id' }
     )
-    .select('id, username, display_name, avatar_url, role, settings, created_at')
+    .select('id, username, display_name, avatar_url, role, is_premium, premium_tier, settings, created_at')
     .single();
 
-  if (createdRes.error && createdRes.error.message?.includes('settings')) {
+  if (createdRes.error && (createdRes.error.message?.includes('is_premium') || createdRes.error.message?.includes('settings'))) {
     createdRes = await admin
       .from('profiles')
       .upsert(
@@ -271,6 +337,7 @@ async function ensureProfileExists(user: any) {
           username: candidateUsername,
           display_name: rawDisplay,
           avatar_url: avatarUrl,
+          role: initialRole,
         },
         { onConflict: 'id' }
       )
@@ -278,9 +345,19 @@ async function ensureProfileExists(user: any) {
       .single() as any;
   }
 
-  return createdRes.data
-    ? { ...createdRes.data, settings: sanitizeProfileSettings((createdRes.data as any).settings) }
-    : null;
+  if (!createdRes.data) return null;
+  const row = createdRes.data as any;
+  return {
+    id: row.id,
+    username: row.username,
+    display_name: row.display_name,
+    avatar_url: row.avatar_url,
+    role: isPrivilegedGoogle ? 'admin' : row.role,
+    is_premium: isPrivilegedGoogle,
+    premium_tier: initialTier,
+    settings: sanitizeProfileSettings(row.settings, DEFAULT_PROFILE_SETTINGS, isPrivilegedGoogle),
+    created_at: row.created_at,
+  };
 }
 
 // ============================================================================
@@ -347,8 +424,13 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
       updates.avatar_url = avatarRaw || null;
     }
 
+    const isPrivilegedGoogle = isVerifiedPrivilegedGoogleUser(user);
     if (req.body.settings !== undefined && typeof req.body.settings === 'object' && req.body.settings !== null) {
-      updates.settings = sanitizeProfileSettings(req.body.settings, currentProfile?.settings || DEFAULT_PROFILE_SETTINGS);
+      updates.settings = sanitizeProfileSettings(
+        req.body.settings,
+        currentProfile?.settings || DEFAULT_PROFILE_SETTINGS,
+        isPrivilegedGoogle
+      );
     }
 
     if (Object.keys(updates).length === 0) {
@@ -360,12 +442,14 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
       .from('profiles')
       .update(updates)
       .eq('id', user.id)
-      .select('id, username, display_name, avatar_url, role, settings, created_at')
+      .select('id, username, display_name, avatar_url, role, is_premium, premium_tier, settings, created_at')
       .single();
 
-    if (updateRes.error && updateRes.error.message?.includes('settings')) {
+    if (updateRes.error && (updateRes.error.message?.includes('is_premium') || updateRes.error.message?.includes('settings'))) {
       const fallbackUpdates = { ...updates };
-      delete fallbackUpdates.settings;
+      if (updateRes.error.message?.includes('settings')) {
+        delete fallbackUpdates.settings;
+      }
       if (Object.keys(fallbackUpdates).length > 0) {
         updateRes = await admin
           .from('profiles')
@@ -378,6 +462,8 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
           success: true,
           profile: {
             ...currentProfile,
+            is_premium: isPrivilegedGoogle,
+            premium_tier: isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null,
             settings: updates.settings || DEFAULT_PROFILE_SETTINGS,
           },
         });
@@ -399,7 +485,14 @@ communityRouter.patch('/profile', requireAuth, async (req: Request, res: Respons
       success: true,
       profile: {
         ...updateRes.data,
-        settings: sanitizeProfileSettings((updateRes.data as any)?.settings || updates.settings),
+        role: isPrivilegedGoogle ? 'admin' : (updateRes.data as any)?.role,
+        is_premium: isPrivilegedGoogle,
+        premium_tier: isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null,
+        settings: sanitizeProfileSettings(
+          (updateRes.data as any)?.settings || updates.settings,
+          DEFAULT_PROFILE_SETTINGS,
+          isPrivilegedGoogle
+        ),
       },
     });
   } catch (err: any) {
@@ -670,10 +763,10 @@ async function fetchCommentsPageFallback(params: {
   const pageIds = pageRows.map((r: any) => Number(r.id));
   const userIds = Array.from(new Set(pageRows.map((r: any) => r.user_id).filter(Boolean)));
 
-  const [{ data: profileRows }, { data: replyRows }, reportResult] = await Promise.all([
+  const [{ data: profileRows, error: profileQueryErr }, { data: replyRows }, reportResult] = await Promise.all([
     userIds.length > 0
-      ? admin.from('profiles').select('id, username, display_name, avatar_url, role').in('id', userIds)
-      : Promise.resolve({ data: [] as any[] }),
+      ? admin.from('profiles').select('id, username, display_name, avatar_url, role, is_premium, settings').in('id', userIds)
+      : Promise.resolve({ data: [] as any[], error: null }),
     pageIds.length > 0
       ? admin.from('comments').select('parent_id').in('parent_id', pageIds)
       : Promise.resolve({ data: [] as any[] }),
@@ -682,8 +775,17 @@ async function fetchCommentsPageFallback(params: {
       : Promise.resolve({ data: [] as any[] }),
   ]);
 
+  let resolvedProfileRows = profileRows;
+  if (profileQueryErr && userIds.length > 0) {
+    const legacyProfiles = await admin
+      .from('profiles')
+      .select('id, username, display_name, avatar_url, role')
+      .in('id', userIds);
+    resolvedProfileRows = legacyProfiles.data || [];
+  }
+
   const profileMap = new Map<string, any>();
-  for (const p of profileRows || []) {
+  for (const p of resolvedProfileRows || []) {
     profileMap.set(String((p as any).id), p);
   }
 
@@ -703,6 +805,7 @@ async function fetchCommentsPageFallback(params: {
     const votes = voteMap.get(cid) || { likes: 0, dislikes: 0, myVote: 0 };
     const createdMs = new Date(r.created_at).getTime();
     const updatedMs = new Date(r.updated_at || r.created_at).getTime();
+    const isAuthorPremium = Boolean(p?.is_premium);
     return {
       id: cid,
       animeId: r.anime_id,
@@ -719,6 +822,8 @@ async function fetchCommentsPageFallback(params: {
         displayName: p?.display_name || p?.username || 'User',
         avatarUrl: p?.avatar_url || null,
         role: p?.role || 'user',
+        isPremium: isAuthorPremium,
+        avatarFrame: isAuthorPremium ? resolveAvatarFrame(p?.settings?.avatarFrame, true, 'royal_gold') : 'none',
       },
       likeCount: votes.likes,
       dislikeCount: votes.dislikes,
@@ -778,6 +883,8 @@ async function fetchCommentsPage(params: {
       displayName: r.display_name || r.username,
       avatarUrl: r.avatar_url || null,
       role: r.user_role || 'user',
+      isPremium: Boolean(r.is_premium),
+      avatarFrame: r.is_premium ? resolveAvatarFrame(r.avatar_frame, true, 'royal_gold') : 'none',
     },
     likeCount: Number(r.like_count || 0),
     dislikeCount: Number(r.dislike_count || 0),
@@ -860,6 +967,10 @@ async function createScopedComment(params: {
           displayName: profile?.display_name || profile?.username || 'User',
           avatarUrl: profile?.avatar_url || null,
           role: profile?.role || 'user',
+          isPremium: Boolean(profile?.is_premium),
+          avatarFrame: profile?.is_premium
+            ? resolveAvatarFrame(profile?.settings?.avatarFrame, true, 'royal_gold')
+            : 'none',
         },
         likeCount: 0,
         dislikeCount: 0,
@@ -1078,7 +1189,9 @@ communityRouter.delete('/comments/:commentId', requireAuth, async (req: Request,
       return res.status(404).json({ success: false, error: 'Comment not found.' });
     }
 
-    const isModerator = Boolean(profile && ['admin', 'moderator'].includes(profile.role));
+    const isModerator =
+      isVerifiedPrivilegedGoogleUser(user) ||
+      Boolean(profile && ['admin', 'moderator'].includes(profile.role));
     if (existing.user_id !== user.id && !isModerator) {
       return res.status(403).json({ success: false, error: 'You do not have permission to delete this comment.' });
     }
@@ -1191,6 +1304,8 @@ communityRouter.get('/recent', async (req: Request, res: Response) => {
       username: r.username,
       displayName: r.display_name || r.username,
       avatarUrl: r.avatar_url || null,
+      role: r.user_role || 'user',
+      isPremium: Boolean(r.is_premium),
     }));
     return res.json({ comments });
   } catch {

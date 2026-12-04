@@ -2,6 +2,15 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { AnimeTitle } from '../types/anime';
 
 export type TitleLanguage = 'en' | 'jp';
+export type AvatarFrameId = 'none' | 'royal_gold' | 'crimson_oni' | 'celestial_aura' | 'obsidian_crown';
+
+const VALID_FRAME_SET = new Set<AvatarFrameId>([
+  'none',
+  'royal_gold',
+  'crimson_oni',
+  'celestial_aura',
+  'obsidian_crown',
+]);
 
 export interface UserProfileSettings {
   autoNext: boolean;
@@ -15,6 +24,7 @@ export interface UserProfileSettings {
   publicActivities: boolean;
   publicFriendsList: boolean;
   publicFrames: boolean;
+  avatarFrame: AvatarFrameId;
 }
 
 export const DEFAULT_USER_SETTINGS: UserProfileSettings = {
@@ -29,6 +39,7 @@ export const DEFAULT_USER_SETTINGS: UserProfileSettings = {
   publicActivities: true,
   publicFriendsList: true,
   publicFrames: true,
+  avatarFrame: 'none',
 };
 
 export function sanitizeUserSettings(raw: any): UserProfileSettings {
@@ -55,6 +66,10 @@ export function sanitizeUserSettings(raw: any): UserProfileSettings {
       typeof src.publicFriendsList === 'boolean' ? src.publicFriendsList : DEFAULT_USER_SETTINGS.publicFriendsList,
     publicFrames:
       typeof src.publicFrames === 'boolean' ? src.publicFrames : DEFAULT_USER_SETTINGS.publicFrames,
+    avatarFrame:
+      typeof src.avatarFrame === 'string' && VALID_FRAME_SET.has(src.avatarFrame as AvatarFrameId)
+        ? (src.avatarFrame as AvatarFrameId)
+        : DEFAULT_USER_SETTINGS.avatarFrame,
   };
 }
 

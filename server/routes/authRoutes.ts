@@ -3,20 +3,55 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db';
 import { authRateLimiter, sanitizeString } from '../middleware/security';
+import { SupabaseService } from '../services/supabaseService';
+import { isPrivilegedEmailAddress, isVerifiedPrivilegedGoogleUser } from '../services/privilegedAccessService';
 
 export const authRouter = Router();
 const AUTH_SECRET = process.env.AUTH_SECRET || 'devilmotion_super_secret_jwt_key_9988_2026';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Middleware to extract user from JWT
+// Middleware to verify either Supabase Auth token (Google/OAuth/session) or legacy Prisma JWT
 export const authenticateUser = async (req: Request, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Authentication required' });
   }
 
-  const token = authHeader.split(' ')[1];
+  const token = authHeader.split(' ')[1]?.trim() || '';
+  if (!token) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+
+  // 1. Verify Supabase Auth token server-side first
+  if (SupabaseService.isConfigured()) {
+    try {
+      const sbUser = await SupabaseService.verifyUserToken(token);
+      if (sbUser?.id) {
+        let isAdmin = isVerifiedPrivilegedGoogleUser(sbUser);
+        if (!isAdmin) {
+          const admin = SupabaseService.getAdminClient();
+          const { data: profile } = await admin
+            .from('profiles')
+            .select('role')
+            .eq('id', sbUser.id)
+            .maybeSingle();
+          isAdmin = profile?.role === 'admin';
+        }
+        (req as any).user = {
+          id: sbUser.id,
+          role: isAdmin ? 'ADMIN' : 'USER',
+          authSource: 'supabase',
+        };
+        (req as any).supabaseUser = sbUser;
+        return next();
+      }
+    } catch {
+      // Fall through to legacy JWT check cleanly
+    }
+  }
+
+  // 2. Fallback: legacy Prisma JWT
   try {
     const decoded = jwt.verify(token, AUTH_SECRET) as { userId: string; role: string };
     const user = await prisma.user.findUnique({
@@ -59,6 +94,11 @@ authRouter.post('/register', authRateLimiter, async (req: Request, res: Response
 
     if (!email || !EMAIL_REGEX.test(email)) {
       return res.status(400).json({ error: 'A valid email address is required' });
+    }
+
+    // Block password registration targeting protected Google-only privileged accounts without disclosing admin status
+    if (isPrivilegedEmailAddress(email)) {
+      return res.status(400).json({ error: 'An account with this email already exists' });
     }
 
     if (!password || password.length < 8) {
@@ -112,6 +152,10 @@ authRouter.post('/login', authRateLimiter, async (req: Request, res: Response) =
 
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
+    }
+
+    if (isPrivilegedEmailAddress(email)) {
+      return res.status(401).json({ error: 'Invalid email or password' });
     }
 
     const user = await prisma.user.findUnique({ where: { email } });

@@ -13,10 +13,13 @@ import {
   Volume2,
   Globe2,
   Layers,
+  Crown,
+  ShieldCheck,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useWatchlist } from '../context/WatchlistContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useAuth } from '../context/AuthContext';
 import { Badge } from '../components/ui/Badge';
 import { AnimeCard } from '../components/cards/AnimeCard';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -52,6 +55,7 @@ export const WatchPage: React.FC = () => {
   const location = useLocation();
   const { isInWatchlist, toggleWatchlist, addToHistory } = useWatchlist();
   const { settings, getDisplayTitle } = usePreferences();
+  const { isPremium } = useAuth();
 
   const initialCached = (location.state as any)?.anime || api.getCachedAnimeSummary(id);
   const [anime, setAnime] = useState<any>(initialCached || null);
@@ -296,6 +300,42 @@ export const WatchPage: React.FC = () => {
     }
   };
 
+  const totalEpisodesForKeys = anime?.episodes || anime?.totalEpisodes || anime?.episodesList?.length || 12;
+
+  // Exclusive Royal VIP Keyboard Shortcuts (C = Cinema Mode, N = Next Ep, P = Prev Ep)
+  useEffect(() => {
+    if (!isPremium || !anime) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'c') {
+        setCinemaMode(prev => !prev);
+      } else if (key === 'n' && currentEpNum < totalEpisodesForKeys) {
+        setIsStreamLoading(true);
+        setStreamingState('CHECKING');
+        setSearchParams({ ep: (currentEpNum + 1).toString() });
+        setIsPlaying(true);
+      } else if (key === 'p' && currentEpNum > 1) {
+        setIsStreamLoading(true);
+        setStreamingState('CHECKING');
+        setSearchParams({ ep: (currentEpNum - 1).toString() });
+        setIsPlaying(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPremium, anime, currentEpNum, totalEpisodesForKeys, setSearchParams]);
+
   if (!anime && isAnimeLoading) {
     return <WatchPageSkeleton />;
   }
@@ -462,7 +502,13 @@ export const WatchPage: React.FC = () => {
             {/* Dedicated Responsive DevilMotion Real-Time Player with Cinema Ambient Glow */}
             <div className="relative group/player">
               {/* Peak Detailing: Cinema Ambient Backlight Projection */}
-              <div className="absolute -inset-2 sm:-inset-4 bg-gradient-to-r from-[#F01428]/20 via-[#990000]/15 to-[#8A2BE2]/15 rounded-3xl blur-2xl opacity-60 pointer-events-none -z-10 animate-demon-aura" />
+              <div
+                className={`absolute -inset-2 sm:-inset-4 rounded-3xl blur-2xl opacity-60 pointer-events-none -z-10 animate-demon-aura ${
+                  isPremium
+                    ? 'bg-gradient-to-r from-amber-400/25 via-[#F01428]/25 to-amber-500/20'
+                    : 'bg-gradient-to-r from-[#F01428]/20 via-[#990000]/15 to-[#8A2BE2]/15'
+                }`}
+              />
 
               <VidWavePlayer
                 embedUrl={embedUrl}
@@ -645,12 +691,19 @@ export const WatchPage: React.FC = () => {
                     {inWatchlist ? <BookmarkCheck className="w-4 h-4 fill-white" /> : <Bookmark className="w-4 h-4" />}
                   </button>
 
-                  {/* Adsterra Smartlink 4K Download Trigger */}
-                  <AdsterraSmartlinkButton
-                    variant="download"
-                    label="⚡ Download 4K"
-                    className="hidden sm:inline-flex"
-                  />
+                  {isPremium ? (
+                    <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-bold">
+                      <Crown className="w-3.5 h-3.5 text-amber-300" />
+                      <span>VIP Ad-Free</span>
+                    </span>
+                  ) : (
+                    /* Adsterra Smartlink 4K Download Trigger */
+                    <AdsterraSmartlinkButton
+                      variant="download"
+                      label="⚡ Download 4K"
+                      className="hidden sm:inline-flex"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -660,11 +713,18 @@ export const WatchPage: React.FC = () => {
                   <Server className="w-3.5 h-3.5 text-[#F01428]" /> Stream:
                 </span>
 
-                {/* Adsterra Smartlink VIP 4K Server Mirror */}
-                <AdsterraSmartlinkButton
-                  variant="server"
-                  label="⚡ VIP 4K Server"
-                />
+                {isPremium ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500/20 to-[#F01428]/20 border border-amber-400/40 text-amber-200 text-xs font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>Priority VIP (C: Cinema • N/P: Ep)</span>
+                  </span>
+                ) : (
+                  /* Adsterra Smartlink VIP 4K Server Mirror */
+                  <AdsterraSmartlinkButton
+                    variant="server"
+                    label="⚡ VIP 4K Server"
+                  />
+                )}
                 {(streamData?.servers?.length ? streamData.servers : (
                   audioTrack === 'hindi'
                     ? [

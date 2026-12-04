@@ -1,7 +1,30 @@
 import React, { useEffect } from 'react';
 import { ADS_ENABLED, AD_CONFIG } from '../../../config/adsConfig';
+import { useAuth } from '../../../context/AuthContext';
 
 const NAVBAR_CLEARANCE_PX = 84;
+
+function purgeInjectedSocialBarNodes(scriptSrc: string) {
+  if (typeof document === 'undefined') return;
+  const existingScript = document.querySelector(`script[src="${scriptSrc}"]`);
+  if (existingScript) existingScript.remove();
+
+  // Remove any fixed/floating ad containers injected directly into document.body outside #root
+  for (const child of Array.from(document.body.children)) {
+    if (!(child instanceof HTMLElement) || child.id === 'root') continue;
+    const tag = child.tagName.toLowerCase();
+    if (tag === 'script' || tag === 'style' || tag === 'link' || tag === 'noscript') continue;
+    if (child.getAttribute('data-dm-keep') === 'true') continue;
+    try {
+      const style = window.getComputedStyle(child);
+      if (style.position === 'fixed' || child.innerHTML.includes('bauval') || child.shadowRoot) {
+        child.remove();
+      }
+    } catch {
+      // Ignore DOM inspection errors
+    }
+  }
+}
 
 function shiftTopFixedElementBelowNavbar(el: HTMLElement) {
   try {
@@ -58,10 +81,15 @@ function adjustAdsterraSocialBarNodes() {
  * overlaps or blocks navigation clicks.
  */
 export const AdsterraSocialBar: React.FC = () => {
-  useEffect(() => {
-    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled) return;
+  const { isPremium } = useAuth();
 
+  useEffect(() => {
     const scriptSrc = AD_CONFIG.adsterra.socialBarScript;
+    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium) {
+      purgeInjectedSocialBarNodes(scriptSrc);
+      return;
+    }
+
     const existingScript = document.querySelector(`script[src="${scriptSrc}"]`);
 
     if (!existingScript) {
@@ -92,7 +120,7 @@ export const AdsterraSocialBar: React.FC = () => {
       window.clearInterval(interval);
       window.removeEventListener('resize', adjustAdsterraSocialBarNodes);
     };
-  }, []);
+  }, [isPremium]);
 
   return null;
 };

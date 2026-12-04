@@ -18,6 +18,8 @@ export interface UserProfile {
   displayName: string;
   avatarUrl: string | null;
   role: 'user' | 'moderator' | 'admin';
+  isPremium: boolean;
+  premiumTier?: string | null;
   settings?: UserProfileSettings;
   createdAt?: string;
 }
@@ -39,6 +41,8 @@ interface AuthContextValue {
   user: User | null;
   session: Session | null;
   profile: UserProfile | null;
+  isPremium: boolean;
+  isAdmin: boolean;
   isLoading: boolean;
   isConfigured: boolean;
   isAuthModalOpen: boolean;
@@ -155,6 +159,8 @@ export function deriveFallbackProfile(authUser: User): UserProfile {
     displayName,
     avatarUrl,
     role: 'user',
+    isPremium: false,
+    premiumTier: null,
     createdAt: authUser.created_at,
   };
 }
@@ -192,6 +198,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               displayName: data.profile.display_name || data.profile.username,
               avatarUrl: data.profile.avatar_url || null,
               role: data.profile.role || 'user',
+              isPremium: Boolean(data.profile.is_premium),
+              premiumTier: data.profile.premium_tier || null,
               settings: data.profile.settings || undefined,
               createdAt: data.profile.created_at,
             };
@@ -213,7 +221,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (client) {
             const { data: row } = await client
               .from('profiles')
-              .select('id, username, display_name, avatar_url, role, settings, created_at')
+              .select('id, username, display_name, avatar_url, role, is_premium, premium_tier, settings, created_at')
               .eq('id', authUser.id)
               .maybeSingle();
 
@@ -224,6 +232,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 displayName: row.display_name || row.username,
                 avatarUrl: row.avatar_url || null,
                 role: (row.role as 'user' | 'moderator' | 'admin') || 'user',
+                isPremium: Boolean((row as any).is_premium),
+                premiumTier: (row as any).premium_tier || null,
                 settings: (row.settings as UserProfileSettings) || undefined,
                 createdAt: row.created_at,
               };
@@ -440,6 +450,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           displayName: data.profile.display_name || data.profile.username,
           avatarUrl: data.profile.avatar_url || null,
           role: data.profile.role || 'user',
+          isPremium: Boolean(data.profile.is_premium),
+          premiumTier: data.profile.premium_tier || null,
           settings: nextSettings,
           createdAt: data.profile.created_at,
         });
@@ -468,6 +480,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const isLoading = authState === 'INITIALIZING';
+  const isPremium = authState === 'LOGGED_IN' && Boolean(profile?.isPremium);
+  const isAdmin = authState === 'LOGGED_IN' && profile?.role === 'admin';
 
   return (
     <AuthContext.Provider
@@ -476,6 +490,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         session,
         profile,
+        isPremium,
+        isAdmin,
         isLoading,
         isConfigured,
         isAuthModalOpen,

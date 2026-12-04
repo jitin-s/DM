@@ -6,11 +6,32 @@ import {
   CharacterDetailsProfile,
   VoiceActorDetailsProfile,
 } from '../types/anime';
+import { getSupabaseClient } from '../lib/supabaseClient';
 
 const API_BASE = '/api';
 
 function getAuthHeaders() {
   const token = localStorage.getItem('devilmotion_token');
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+async function getAdminAuthHeaders() {
+  let token = '';
+  try {
+    const client = await getSupabaseClient();
+    const { data } = (await client?.auth.getSession()) || {};
+    if (data?.session?.access_token) {
+      token = data.session.access_token;
+    }
+  } catch {
+    // Fall back to legacy token cleanly
+  }
+  if (!token) {
+    token = localStorage.getItem('devilmotion_token') || '';
+  }
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -687,57 +708,65 @@ export const api = {
 
   // --- ADMIN DASHBOARD ---
   async getAdminStats() {
-    const res = await fetchWithTimeout(`${API_BASE}/admin/stats`, { headers: getAuthHeaders() });
+    const headers = await getAdminAuthHeaders();
+    const res = await fetchWithTimeout(`${API_BASE}/admin/stats`, { headers });
     if (!res.ok) throw new Error('Unauthorized or failed to load stats');
     return await res.json();
   },
 
   async triggerAniListSync() {
+    const headers = await getAdminAuthHeaders();
     const res = await fetchWithTimeout(`${API_BASE}/admin/sync/anilist`, {
       method: 'POST',
-      headers: getAuthHeaders(),
+      headers,
     });
     return await res.json();
   },
 
   async triggerAnikotoSync() {
+    const headers = await getAdminAuthHeaders();
     const res = await fetchWithTimeout(`${API_BASE}/admin/sync/anikoto`, {
       method: 'POST',
-      headers: getAuthHeaders(),
+      headers,
     });
     return await res.json();
   },
 
   async triggerJikanSync() {
+    const headers = await getAdminAuthHeaders();
     const res = await fetchWithTimeout(`${API_BASE}/admin/sync/jikan`, {
       method: 'POST',
-      headers: getAuthHeaders(),
+      headers,
     });
     return await res.json();
   },
 
   async triggerScheduleSync() {
+    const headers = await getAdminAuthHeaders();
     const res = await fetchWithTimeout(`${API_BASE}/admin/sync/schedule`, {
       method: 'POST',
-      headers: getAuthHeaders(),
+      headers,
     });
     return await res.json();
   },
 
   async getAdminSyncLogs() {
-    const res = await fetchWithTimeout(`${API_BASE}/admin/sync-logs`, { headers: getAuthHeaders() });
+    const headers = await getAdminAuthHeaders();
+    const res = await fetchWithTimeout(`${API_BASE}/admin/sync-logs`, { headers });
     return await res.json();
   },
 
   async getAdminMappings() {
-    const res = await fetchWithTimeout(`${API_BASE}/admin/mappings`, { headers: getAuthHeaders() });
+    const headers = await getAdminAuthHeaders();
+    const res = await fetchWithTimeout(`${API_BASE}/admin/mappings`, { headers });
     return await res.json();
   },
 
   async toggleProvider(providerId: string, enabled: boolean) {
+    const headers = await getAdminAuthHeaders();
     const res = await fetchWithTimeout(`${API_BASE}/admin/providers/${providerId}`, {
       method: 'PATCH',
-      headers: getAuthHeaders(),
+      headers,
       body: JSON.stringify({ enabled }),
     });
     return await res.json();

@@ -5,16 +5,17 @@ import {
   Trash2,
   Flag,
   Loader2,
-  User,
   ChevronDown,
   ChevronUp,
   AlertCircle,
   Check,
   X,
+  Crown,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { CommentVoteButtons } from './CommentVoteButtons';
 import { ReplyComposer } from './ReplyComposer';
+import { AvatarWithFrame } from '../common/AvatarWithFrame';
 
 export interface CommentAuthor {
   id: string;
@@ -22,6 +23,8 @@ export interface CommentAuthor {
   displayName: string;
   avatarUrl: string | null;
   role: 'user' | 'moderator' | 'admin';
+  isPremium?: boolean;
+  avatarFrame?: string | null;
 }
 
 export interface CommunityComment {
@@ -248,18 +251,15 @@ export const CommentCard: React.FC<CommentCardProps> = ({
     >
       <div className="flex items-start gap-3">
         {/* Avatar */}
-        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden bg-[#20202C] border border-white/10 shrink-0 flex items-center justify-center">
-          {comment.author.avatarUrl ? (
-            <img
-              src={comment.author.avatarUrl}
-              alt={comment.author.displayName || comment.author.username}
-              loading="lazy"
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <User className="w-4 h-4 text-[#9E9EB2]" />
-          )}
-        </div>
+        <AvatarWithFrame
+          avatarUrl={comment.author.avatarUrl}
+          alt={comment.author.displayName || comment.author.username}
+          sizeClass="w-9 h-9 sm:w-10 sm:h-10"
+          iconClass="w-4 h-4 text-[#9E9EB2]"
+          isPremium={Boolean(comment.author.isPremium)}
+          frame={comment.author.avatarFrame || 'royal_gold'}
+          showCrown={Boolean(comment.author.isPremium)}
+        />
 
         {/* Body */}
         <div className="flex-1 min-w-0 space-y-1.5">
@@ -268,6 +268,12 @@ export const CommentCard: React.FC<CommentCardProps> = ({
               {comment.author.displayName || comment.author.username}
             </span>
             <span className="text-[11px] text-[#7A7A90]">@{comment.author.username}</span>
+            {comment.author.isPremium && (
+              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 inline-flex items-center gap-1">
+                <Crown className="w-2.5 h-2.5" />
+                VIP
+              </span>
+            )}
             {comment.author.role !== 'user' && (
               <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#F01428]/20 text-[#FF5D6E] border border-[#F01428]/30">
                 {comment.author.role}

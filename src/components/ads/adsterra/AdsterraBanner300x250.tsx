@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { ADS_ENABLED, AD_CONFIG } from '../../../config/adsConfig';
+import { useAuth } from '../../../context/AuthContext';
 
 interface AdsterraBanner300x250Props {
   className?: string;
@@ -12,7 +13,7 @@ interface AdsterraBanner300x250Props {
  * Adsterra 300x250 Medium Rectangle Banner.
  * Encapsulated in an isolated srcDoc iframe to ensure document.write()
  * runs safely within the frame without affecting the React Single Page App DOM.
- * Includes a Cut (X) dismiss button for user-friendly non-intrusive ad control.
+ * Automatically hidden for verified Royal VIP accounts.
  */
 export const AdsterraBanner300x250: React.FC<AdsterraBanner300x250Props> = ({
   className = '',
@@ -20,8 +21,9 @@ export const AdsterraBanner300x250: React.FC<AdsterraBanner300x250Props> = ({
   dismissible = true,
 }) => {
   const [dismissed, setDismissed] = useState(false);
+  const { isPremium } = useAuth();
 
-  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed) return null;
+  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed || isPremium) return null;
 
   const { key, script, width, height } = AD_CONFIG.adsterra.banner300x250;
 

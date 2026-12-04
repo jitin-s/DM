@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { ADS_ENABLED, AD_CONFIG } from '../../../config/adsConfig';
+import { useAuth } from '../../../context/AuthContext';
 
 interface AdsterraNativeBannerProps {
   className?: string;
@@ -11,7 +12,7 @@ interface AdsterraNativeBannerProps {
 /**
  * Adsterra Native Banner Component
  * Renders the native banner container and dynamically loads the Adsterra script.
- * Includes a Cut (X) dismiss button for user-friendly ad control.
+ * Automatically disabled & cleaned up for verified Royal VIP accounts.
  */
 export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
   className = '',
@@ -20,18 +21,22 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [dismissed, setDismissed] = useState(false);
+  const { isPremium } = useAuth();
 
   useEffect(() => {
-    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed) return;
-
     const { script: scriptSrc, containerId } = AD_CONFIG.adsterra.nativeBanner;
+    const oldScript = document.getElementById(`dm-native-script-${containerId}`);
+
+    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed || isPremium) {
+      if (oldScript) oldScript.remove();
+      return;
+    }
 
     // Check if container exists in DOM
     const targetContainer = document.getElementById(containerId);
     if (!targetContainer) return;
 
     // Remove any previously appended script tag to allow clean re-execution on page navigation
-    const oldScript = document.getElementById(`dm-native-script-${containerId}`);
     if (oldScript) {
       oldScript.remove();
     }
@@ -56,9 +61,9 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
         scriptToRemove.remove();
       }
     };
-  }, [dismissed]);
+  }, [dismissed, isPremium]);
 
-  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed) return null;
+  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || dismissed || isPremium) return null;
 
   const { containerId } = AD_CONFIG.adsterra.nativeBanner;
 

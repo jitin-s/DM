@@ -16,6 +16,7 @@ import {
 import { api } from '../services/api';
 import { useWatchlist } from '../context/WatchlistContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useAuth } from '../context/AuthContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EpisodeCard } from '../components/cards/EpisodeCard';
@@ -37,6 +38,7 @@ export const AnimeDetailsPage: React.FC = () => {
   const location = useLocation();
   const { isInWatchlist, toggleWatchlist } = useWatchlist();
   const { getDisplayTitle } = usePreferences();
+  const { isPremium } = useAuth();
 
   const initialCached = (location.state as any)?.anime || api.getCachedAnimeSummary(id);
 
@@ -245,11 +247,17 @@ export const AnimeDetailsPage: React.FC = () => {
                 </Button>
               )}
 
-              {/* Adsterra Smartlink 4K VIP Trigger */}
-              <AdsterraSmartlinkButton
-                variant="details"
-                label="⚡ Watch in 4K HDR Ultra (VIP Node)"
-              />
+              {isPremium ? (
+                <div className="w-full py-2.5 px-3.5 rounded-xl text-xs font-bold text-amber-200 bg-gradient-to-r from-amber-500/15 via-[#F01428]/15 to-amber-500/15 border border-amber-400/40 flex items-center justify-center gap-2">
+                  <span>✨ Royal VIP Active • 100% Ad-Free Experience</span>
+                </div>
+              ) : (
+                /* Adsterra Smartlink 4K VIP Trigger */
+                <AdsterraSmartlinkButton
+                  variant="details"
+                  label="⚡ Watch in 4K HDR Ultra (VIP Node)"
+                />
+              )}
 
               <Button
                 variant={inWatchlist ? 'primary' : 'secondary'}

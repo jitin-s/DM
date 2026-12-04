@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AnimeItem } from '../types/anime';
 import { api } from '../services/api';
+import { useAuth } from './AuthContext';
 
 interface WatchlistContextType {
   watchlistIds: string[];
@@ -19,6 +20,7 @@ interface WatchlistContextType {
 const WatchlistContext = createContext<WatchlistContextType | undefined>(undefined);
 
 export const WatchlistProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isPremium } = useAuth();
   const [watchlistIds, setWatchlistIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('devilmotion_watchlist');
@@ -112,11 +114,12 @@ export const WatchlistProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const isInWatchlist = useCallback((id: string) => watchlistIds.includes(id), [watchlistIds]);
 
   const addToHistory = useCallback((id: string, animeItem?: AnimeItem) => {
-    setHistoryIds(prev => [id, ...prev.filter(item => item !== id)].slice(0, 30));
+    const historyCap = isPremium ? 100 : 30;
+    setHistoryIds(prev => [id, ...prev.filter(item => item !== id)].slice(0, historyCap));
     if (animeItem) {
       setCachedAnime(c => ({ ...c, [id]: animeItem }));
     }
-  }, []);
+  }, [isPremium]);
 
   const removeFromHistory = useCallback((id: string) => {
     setHistoryIds(prev => prev.filter(item => item !== id));

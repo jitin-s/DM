@@ -220,6 +220,142 @@ var safeErrorHandler = (err, req, res, next) => {
   });
 };
 
+// server/services/supabaseService.ts
+import { createClient } from "@supabase/supabase-js";
+var adminClient = null;
+function cleanEnvValue(raw) {
+  return String(raw || "").trim().replace(/^['"]|['"]$/g, "").trim();
+}
+function getSupabaseUrl() {
+  return cleanEnvValue(process.env.SUPABASE_URL) || cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL) || cleanEnvValue(process.env.VITE_SUPABASE_URL);
+}
+function getServiceRoleKey() {
+  return cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY) || cleanEnvValue(process.env.SUPABASE_SECRET_KEY) || cleanEnvValue(process.env.SUPABASE_SERVICE_KEY);
+}
+function getPublishableKey() {
+  return cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) || cleanEnvValue(process.env.SUPABASE_PUBLISHABLE_KEY) || cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY) || cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) || cleanEnvValue(process.env.SUPABASE_ANON_KEY);
+}
+var SupabaseService = class {
+  /**
+   * Public non-secret Supabase client config (URL + Publishable/Anon Key only).
+   * NEVER returns SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY.
+   */
+  static getPublicConfig() {
+    const url = getSupabaseUrl();
+    const publishableKey = getPublishableKey();
+    return {
+      configured: Boolean(url && publishableKey && url.startsWith("http")),
+      url,
+      publishableKey
+    };
+  }
+  /**
+   * Verify a Supabase JWT access token strictly server-side using Auth API.
+   */
+  static async verifyUserToken(accessToken) {
+    if (!accessToken || !this.isConfigured()) return null;
+    try {
+      const admin = this.getAdminClient();
+      const { data, error } = await admin.auth.getUser(accessToken);
+      if (error || !data?.user) return null;
+      return data.user;
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * Check whether Supabase server-side credentials are configured.
+   */
+  static isConfigured() {
+    const url = getSupabaseUrl();
+    const key = getServiceRoleKey();
+    return Boolean(url && key && url.startsWith("http"));
+  }
+  /**
+   * Server-only Supabase admin client using SUPABASE_SERVICE_ROLE_KEY.
+   * NEVER expose this client or key to frontend/browser code.
+   */
+  static getAdminClient() {
+    if (adminClient) return adminClient;
+    const url = getSupabaseUrl();
+    const serviceRoleKey = getServiceRoleKey();
+    if (!url || !serviceRoleKey) {
+      throw new Error("Supabase server configuration is missing.");
+    }
+    adminClient = createClient(url, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false
+      }
+    });
+    return adminClient;
+  }
+};
+
+// server/services/privilegedAccessService.ts
+import crypto from "crypto";
+var DEFAULT_PRIVILEGED_EMAIL_HASHES = /* @__PURE__ */ new Set([
+  "429aba9735427d06353168a941a2b63996be7204cfa524a5da467f432eccb0d1",
+  "ed413f209a92a72b9273ce4230072e94bca68c466c8985286a77cfc818f6e860"
+]);
+function hashNormalizedEmail(email) {
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!normalized) return "";
+  return crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
+}
+function getPrivilegedEmailHashes() {
+  const extraRaw = String(process.env.DEVILMOTION_PRIVILEGED_GOOGLE_EMAILS || "").trim();
+  if (!extraRaw) return DEFAULT_PRIVILEGED_EMAIL_HASHES;
+  const combined = new Set(DEFAULT_PRIVILEGED_EMAIL_HASHES);
+  for (const part of extraRaw.split(",")) {
+    const digest = hashNormalizedEmail(part);
+    if (digest) combined.add(digest);
+  }
+  return combined;
+}
+function isPrivilegedEmailAddress(email) {
+  const digest = hashNormalizedEmail(email);
+  if (!digest) return false;
+  return getPrivilegedEmailHashes().has(digest);
+}
+function isVerifiedPrivilegedGoogleUser(supabaseUser) {
+  if (!supabaseUser?.id || !supabaseUser?.email) return false;
+  const userEmail = String(supabaseUser.email).trim().toLowerCase();
+  if (!userEmail || !isPrivilegedEmailAddress(userEmail)) {
+    return false;
+  }
+  const emailConfirmed = Boolean(supabaseUser.email_confirmed_at || supabaseUser.confirmed_at);
+  if (!emailConfirmed) {
+    return false;
+  }
+  const identities = Array.isArray(supabaseUser.identities) ? supabaseUser.identities : [];
+  const hasVerifiedGoogleIdentity = identities.some((identity) => {
+    if (!identity || String(identity.provider || "").toLowerCase() !== "google") {
+      return false;
+    }
+    const idData = identity.identity_data || {};
+    const googleEmail = String(idData.email || userEmail).trim().toLowerCase();
+    const googleVerified = idData.email_verified !== false && idData.email_verified !== "false";
+    return googleVerified && googleEmail === userEmail && isPrivilegedEmailAddress(googleEmail);
+  });
+  if (hasVerifiedGoogleIdentity) {
+    return true;
+  }
+  const appMeta = supabaseUser.app_metadata || {};
+  const providers = Array.isArray(appMeta.providers) ? appMeta.providers.map((p) => String(p).toLowerCase()) : [];
+  const primaryProvider = String(appMeta.provider || "").toLowerCase();
+  return identities.length === 0 && (primaryProvider === "google" || providers.includes("google"));
+}
+var PRIVILEGED_PREMIUM_TIER = "royal_vip";
+var VALID_AVATAR_FRAMES = /* @__PURE__ */ new Set([
+  "none",
+  "royal_gold",
+  "crimson_oni",
+  "celestial_aura",
+  "obsidian_crown"
+]);
+
 // server/routes/authRoutes.ts
 var authRouter = Router();
 var AUTH_SECRET = process.env.AUTH_SECRET || "devilmotion_super_secret_jwt_key_9988_2026";
@@ -229,7 +365,31 @@ var authenticateUser = async (req, res, next) => {
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res.status(401).json({ error: "Authentication required" });
   }
-  const token = authHeader.split(" ")[1];
+  const token = authHeader.split(" ")[1]?.trim() || "";
+  if (!token) {
+    return res.status(401).json({ error: "Authentication required" });
+  }
+  if (SupabaseService.isConfigured()) {
+    try {
+      const sbUser = await SupabaseService.verifyUserToken(token);
+      if (sbUser?.id) {
+        let isAdmin = isVerifiedPrivilegedGoogleUser(sbUser);
+        if (!isAdmin) {
+          const admin = SupabaseService.getAdminClient();
+          const { data: profile } = await admin.from("profiles").select("role").eq("id", sbUser.id).maybeSingle();
+          isAdmin = profile?.role === "admin";
+        }
+        req.user = {
+          id: sbUser.id,
+          role: isAdmin ? "ADMIN" : "USER",
+          authSource: "supabase"
+        };
+        req.supabaseUser = sbUser;
+        return next();
+      }
+    } catch {
+    }
+  }
   try {
     const decoded = jwt.verify(token, AUTH_SECRET);
     const user = await prisma.user.findUnique({
@@ -262,6 +422,9 @@ authRouter.post("/register", authRateLimiter, async (req, res) => {
     }
     if (!email || !EMAIL_REGEX.test(email)) {
       return res.status(400).json({ error: "A valid email address is required" });
+    }
+    if (isPrivilegedEmailAddress(email)) {
+      return res.status(400).json({ error: "An account with this email already exists" });
     }
     if (!password || password.length < 8) {
       return res.status(400).json({ error: "Password must be at least 8 characters in length" });
@@ -302,6 +465,9 @@ authRouter.post("/login", authRateLimiter, async (req, res) => {
     const password = typeof req.body.password === "string" ? req.body.password : "";
     if (!email || !password) {
       return res.status(400).json({ error: "Email and password are required" });
+    }
+    if (isPrivilegedEmailAddress(email)) {
+      return res.status(401).json({ error: "Invalid email or password" });
     }
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) {
@@ -5297,6 +5463,7 @@ var SyncEngine = class {
 
 // server/routes/adminRoutes.ts
 var adminRouter = Router5();
+adminRouter.use(authRateLimiter);
 adminRouter.use(authenticateUser);
 adminRouter.use(requireAdmin);
 adminRouter.get("/stats", async (req, res) => {
@@ -5442,79 +5609,6 @@ adminRouter.patch("/providers/:id", async (req, res) => {
 
 // server/routes/ratingRoutes.ts
 import { Router as Router6 } from "express";
-
-// server/services/supabaseService.ts
-import { createClient } from "@supabase/supabase-js";
-var adminClient = null;
-function cleanEnvValue(raw) {
-  return String(raw || "").trim().replace(/^['"]|['"]$/g, "").trim();
-}
-function getSupabaseUrl() {
-  return cleanEnvValue(process.env.SUPABASE_URL) || cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL) || cleanEnvValue(process.env.VITE_SUPABASE_URL);
-}
-function getServiceRoleKey() {
-  return cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY) || cleanEnvValue(process.env.SUPABASE_SECRET_KEY) || cleanEnvValue(process.env.SUPABASE_SERVICE_KEY);
-}
-function getPublishableKey() {
-  return cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) || cleanEnvValue(process.env.SUPABASE_PUBLISHABLE_KEY) || cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY) || cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) || cleanEnvValue(process.env.SUPABASE_ANON_KEY);
-}
-var SupabaseService = class {
-  /**
-   * Public non-secret Supabase client config (URL + Publishable/Anon Key only).
-   * NEVER returns SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY.
-   */
-  static getPublicConfig() {
-    const url = getSupabaseUrl();
-    const publishableKey = getPublishableKey();
-    return {
-      configured: Boolean(url && publishableKey && url.startsWith("http")),
-      url,
-      publishableKey
-    };
-  }
-  /**
-   * Verify a Supabase JWT access token strictly server-side using Auth API.
-   */
-  static async verifyUserToken(accessToken) {
-    if (!accessToken || !this.isConfigured()) return null;
-    try {
-      const admin = this.getAdminClient();
-      const { data, error } = await admin.auth.getUser(accessToken);
-      if (error || !data?.user) return null;
-      return data.user;
-    } catch {
-      return null;
-    }
-  }
-  /**
-   * Check whether Supabase server-side credentials are configured.
-   */
-  static isConfigured() {
-    const url = getSupabaseUrl();
-    const key = getServiceRoleKey();
-    return Boolean(url && key && url.startsWith("http"));
-  }
-  /**
-   * Server-only Supabase admin client using SUPABASE_SERVICE_ROLE_KEY.
-   * NEVER expose this client or key to frontend/browser code.
-   */
-  static getAdminClient() {
-    if (adminClient) return adminClient;
-    const url = getSupabaseUrl();
-    const serviceRoleKey = getServiceRoleKey();
-    if (!url || !serviceRoleKey) {
-      throw new Error("Supabase server configuration is missing.");
-    }
-    adminClient = createClient(url, serviceRoleKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false
-      }
-    });
-    return adminClient;
-  }
-};
 
 // server/services/ratingService.ts
 var VALID_ID_REGEX = /^[a-zA-Z0-9:_-]+$/;
@@ -5846,9 +5940,17 @@ var DEFAULT_PROFILE_SETTINGS = {
   publicWatchlist: true,
   publicActivities: true,
   publicFriendsList: true,
-  publicFrames: true
+  publicFrames: true,
+  avatarFrame: "none"
 };
-function sanitizeProfileSettings(raw, base = DEFAULT_PROFILE_SETTINGS) {
+function resolveAvatarFrame(rawFrame, isPremium, fallback = "none") {
+  if (!isPremium) return "none";
+  if (typeof rawFrame === "string" && VALID_AVATAR_FRAMES.has(rawFrame)) {
+    return rawFrame;
+  }
+  return fallback !== "none" ? fallback : "royal_gold";
+}
+function sanitizeProfileSettings(raw, base = DEFAULT_PROFILE_SETTINGS, isPremium = false) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   return {
     autoNext: typeof src.autoNext === "boolean" ? src.autoNext : base.autoNext,
@@ -5861,7 +5963,8 @@ function sanitizeProfileSettings(raw, base = DEFAULT_PROFILE_SETTINGS) {
     publicWatchlist: typeof src.publicWatchlist === "boolean" ? src.publicWatchlist : base.publicWatchlist,
     publicActivities: typeof src.publicActivities === "boolean" ? src.publicActivities : base.publicActivities,
     publicFriendsList: typeof src.publicFriendsList === "boolean" ? src.publicFriendsList : base.publicFriendsList,
-    publicFrames: typeof src.publicFrames === "boolean" ? src.publicFrames : base.publicFrames
+    publicFrames: typeof src.publicFrames === "boolean" ? src.publicFrames : base.publicFrames,
+    avatarFrame: resolveAvatarFrame(src.avatarFrame, isPremium, base.avatarFrame)
   };
 }
 var userRateBuckets = {
@@ -5960,6 +6063,11 @@ async function requireModerator(req, res, next) {
     return res.status(401).json({ success: false, code: "AUTH_REQUIRED", error: "Authentication required." });
   }
   try {
+    if (isVerifiedPrivilegedGoogleUser(user)) {
+      await ensureProfileExists(user);
+      req.moderatorRole = "admin";
+      return next();
+    }
     const admin = SupabaseService.getAdminClient();
     const { data: profile, error } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
     if (error || !profile || !["admin", "moderator"].includes(profile.role)) {
@@ -5977,14 +6085,39 @@ async function requireModerator(req, res, next) {
 }
 async function ensureProfileExists(user) {
   const admin = SupabaseService.getAdminClient();
-  let existingRes = await admin.from("profiles").select("id, username, display_name, avatar_url, role, settings, created_at").eq("id", user.id).maybeSingle();
-  if (existingRes.error && existingRes.error.message?.includes("settings")) {
+  const isPrivilegedGoogle = isVerifiedPrivilegedGoogleUser(user);
+  let existingRes = await admin.from("profiles").select("id, username, display_name, avatar_url, role, is_premium, premium_tier, settings, created_at").eq("id", user.id).maybeSingle();
+  if (existingRes.error && (existingRes.error.message?.includes("is_premium") || existingRes.error.message?.includes("settings"))) {
     existingRes = await admin.from("profiles").select("id, username, display_name, avatar_url, role, created_at").eq("id", user.id).maybeSingle();
   }
   if (existingRes.data) {
+    const row2 = existingRes.data;
+    const expectedRole = isPrivilegedGoogle ? "admin" : row2.role;
+    const expectedPremium = isPrivilegedGoogle;
+    const expectedTier = isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null;
+    if (isPrivilegedGoogle && (row2.role !== "admin" || row2.is_premium !== true || row2.premium_tier !== PRIVILEGED_PREMIUM_TIER) || !isPrivilegedGoogle && row2.is_premium === true) {
+      await admin.from("profiles").update({
+        role: expectedRole,
+        is_premium: expectedPremium,
+        premium_tier: expectedTier
+      }).eq("id", user.id).then(
+        () => {
+        },
+        () => {
+        }
+      );
+    }
+    const sanitizedSettings = sanitizeProfileSettings(row2.settings, DEFAULT_PROFILE_SETTINGS, isPrivilegedGoogle);
     return {
-      ...existingRes.data,
-      settings: sanitizeProfileSettings(existingRes.data.settings)
+      id: row2.id,
+      username: row2.username,
+      display_name: row2.display_name,
+      avatar_url: row2.avatar_url,
+      role: expectedRole,
+      is_premium: isPrivilegedGoogle,
+      premium_tier: expectedTier,
+      settings: sanitizedSettings,
+      created_at: row2.created_at
     };
   }
   const meta = user.user_metadata || {};
@@ -5998,27 +6131,45 @@ async function ensureProfileExists(user) {
   const uniqueSuffix = String(user.id).replace(/-/g, "").slice(0, 6);
   const candidateUsername = `${safeSlug}_${uniqueSuffix}`.slice(0, 20);
   const avatarUrl = meta.avatar_url || meta.picture || null;
+  const initialRole = isPrivilegedGoogle ? "admin" : "user";
+  const initialTier = isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null;
   let createdRes = await admin.from("profiles").upsert(
     {
       id: user.id,
       username: candidateUsername,
       display_name: rawDisplay,
-      avatar_url: avatarUrl
+      avatar_url: avatarUrl,
+      role: initialRole,
+      is_premium: isPrivilegedGoogle,
+      premium_tier: initialTier
     },
     { onConflict: "id" }
-  ).select("id, username, display_name, avatar_url, role, settings, created_at").single();
-  if (createdRes.error && createdRes.error.message?.includes("settings")) {
+  ).select("id, username, display_name, avatar_url, role, is_premium, premium_tier, settings, created_at").single();
+  if (createdRes.error && (createdRes.error.message?.includes("is_premium") || createdRes.error.message?.includes("settings"))) {
     createdRes = await admin.from("profiles").upsert(
       {
         id: user.id,
         username: candidateUsername,
         display_name: rawDisplay,
-        avatar_url: avatarUrl
+        avatar_url: avatarUrl,
+        role: initialRole
       },
       { onConflict: "id" }
     ).select("id, username, display_name, avatar_url, role, created_at").single();
   }
-  return createdRes.data ? { ...createdRes.data, settings: sanitizeProfileSettings(createdRes.data.settings) } : null;
+  if (!createdRes.data) return null;
+  const row = createdRes.data;
+  return {
+    id: row.id,
+    username: row.username,
+    display_name: row.display_name,
+    avatar_url: row.avatar_url,
+    role: isPrivilegedGoogle ? "admin" : row.role,
+    is_premium: isPrivilegedGoogle,
+    premium_tier: initialTier,
+    settings: sanitizeProfileSettings(row.settings, DEFAULT_PROFILE_SETTINGS, isPrivilegedGoogle),
+    created_at: row.created_at
+  };
 }
 communityRouter.get("/config", (_req, res) => {
   res.setHeader("Cache-Control", "public, max-age=300");
@@ -6072,17 +6223,24 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
       }
       updates.avatar_url = avatarRaw || null;
     }
+    const isPrivilegedGoogle = isVerifiedPrivilegedGoogleUser(user);
     if (req.body.settings !== void 0 && typeof req.body.settings === "object" && req.body.settings !== null) {
-      updates.settings = sanitizeProfileSettings(req.body.settings, currentProfile?.settings || DEFAULT_PROFILE_SETTINGS);
+      updates.settings = sanitizeProfileSettings(
+        req.body.settings,
+        currentProfile?.settings || DEFAULT_PROFILE_SETTINGS,
+        isPrivilegedGoogle
+      );
     }
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ success: false, error: "No valid profile fields provided." });
     }
     const admin = SupabaseService.getAdminClient();
-    let updateRes = await admin.from("profiles").update(updates).eq("id", user.id).select("id, username, display_name, avatar_url, role, settings, created_at").single();
-    if (updateRes.error && updateRes.error.message?.includes("settings")) {
+    let updateRes = await admin.from("profiles").update(updates).eq("id", user.id).select("id, username, display_name, avatar_url, role, is_premium, premium_tier, settings, created_at").single();
+    if (updateRes.error && (updateRes.error.message?.includes("is_premium") || updateRes.error.message?.includes("settings"))) {
       const fallbackUpdates = { ...updates };
-      delete fallbackUpdates.settings;
+      if (updateRes.error.message?.includes("settings")) {
+        delete fallbackUpdates.settings;
+      }
       if (Object.keys(fallbackUpdates).length > 0) {
         updateRes = await admin.from("profiles").update(fallbackUpdates).eq("id", user.id).select("id, username, display_name, avatar_url, role, created_at").single();
       } else {
@@ -6090,6 +6248,8 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
           success: true,
           profile: {
             ...currentProfile,
+            is_premium: isPrivilegedGoogle,
+            premium_tier: isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null,
             settings: updates.settings || DEFAULT_PROFILE_SETTINGS
           }
         });
@@ -6109,7 +6269,14 @@ communityRouter.patch("/profile", requireAuth, async (req, res) => {
       success: true,
       profile: {
         ...updateRes.data,
-        settings: sanitizeProfileSettings(updateRes.data?.settings || updates.settings)
+        role: isPrivilegedGoogle ? "admin" : updateRes.data?.role,
+        is_premium: isPrivilegedGoogle,
+        premium_tier: isPrivilegedGoogle ? PRIVILEGED_PREMIUM_TIER : null,
+        settings: sanitizeProfileSettings(
+          updateRes.data?.settings || updates.settings,
+          DEFAULT_PROFILE_SETTINGS,
+          isPrivilegedGoogle
+        )
       }
     });
   } catch (err) {
@@ -6306,13 +6473,18 @@ async function fetchCommentsPageFallback(params) {
   }
   const pageIds = pageRows.map((r) => Number(r.id));
   const userIds = Array.from(new Set(pageRows.map((r) => r.user_id).filter(Boolean)));
-  const [{ data: profileRows }, { data: replyRows }, reportResult] = await Promise.all([
-    userIds.length > 0 ? admin.from("profiles").select("id, username, display_name, avatar_url, role").in("id", userIds) : Promise.resolve({ data: [] }),
+  const [{ data: profileRows, error: profileQueryErr }, { data: replyRows }, reportResult] = await Promise.all([
+    userIds.length > 0 ? admin.from("profiles").select("id, username, display_name, avatar_url, role, is_premium, settings").in("id", userIds) : Promise.resolve({ data: [], error: null }),
     pageIds.length > 0 ? admin.from("comments").select("parent_id").in("parent_id", pageIds) : Promise.resolve({ data: [] }),
     params.viewerId && pageIds.length > 0 ? admin.from("comment_reports").select("comment_id").eq("reporter_id", params.viewerId).in("comment_id", pageIds) : Promise.resolve({ data: [] })
   ]);
+  let resolvedProfileRows = profileRows;
+  if (profileQueryErr && userIds.length > 0) {
+    const legacyProfiles = await admin.from("profiles").select("id, username, display_name, avatar_url, role").in("id", userIds);
+    resolvedProfileRows = legacyProfiles.data || [];
+  }
   const profileMap = /* @__PURE__ */ new Map();
-  for (const p of profileRows || []) {
+  for (const p of resolvedProfileRows || []) {
     profileMap.set(String(p.id), p);
   }
   const replyMap = /* @__PURE__ */ new Map();
@@ -6329,6 +6501,7 @@ async function fetchCommentsPageFallback(params) {
     const votes = voteMap.get(cid) || { likes: 0, dislikes: 0, myVote: 0 };
     const createdMs = new Date(r.created_at).getTime();
     const updatedMs = new Date(r.updated_at || r.created_at).getTime();
+    const isAuthorPremium = Boolean(p?.is_premium);
     return {
       id: cid,
       animeId: r.anime_id,
@@ -6344,7 +6517,9 @@ async function fetchCommentsPageFallback(params) {
         username: p?.username || "user",
         displayName: p?.display_name || p?.username || "User",
         avatarUrl: p?.avatar_url || null,
-        role: p?.role || "user"
+        role: p?.role || "user",
+        isPremium: isAuthorPremium,
+        avatarFrame: isAuthorPremium ? resolveAvatarFrame(p?.settings?.avatarFrame, true, "royal_gold") : "none"
       },
       likeCount: votes.likes,
       dislikeCount: votes.dislikes,
@@ -6391,7 +6566,9 @@ async function fetchCommentsPage(params) {
       username: r.username,
       displayName: r.display_name || r.username,
       avatarUrl: r.avatar_url || null,
-      role: r.user_role || "user"
+      role: r.user_role || "user",
+      isPremium: Boolean(r.is_premium),
+      avatarFrame: r.is_premium ? resolveAvatarFrame(r.avatar_frame, true, "royal_gold") : "none"
     },
     likeCount: Number(r.like_count || 0),
     dislikeCount: Number(r.dislike_count || 0),
@@ -6449,7 +6626,9 @@ async function createScopedComment(params) {
           username: profile?.username || "user",
           displayName: profile?.display_name || profile?.username || "User",
           avatarUrl: profile?.avatar_url || null,
-          role: profile?.role || "user"
+          role: profile?.role || "user",
+          isPremium: Boolean(profile?.is_premium),
+          avatarFrame: profile?.is_premium ? resolveAvatarFrame(profile?.settings?.avatarFrame, true, "royal_gold") : "none"
         },
         likeCount: 0,
         dislikeCount: 0,
@@ -6634,7 +6813,7 @@ communityRouter.delete("/comments/:commentId", requireAuth, async (req, res) => 
     if (!existing) {
       return res.status(404).json({ success: false, error: "Comment not found." });
     }
-    const isModerator = Boolean(profile && ["admin", "moderator"].includes(profile.role));
+    const isModerator = isVerifiedPrivilegedGoogleUser(user) || Boolean(profile && ["admin", "moderator"].includes(profile.role));
     if (existing.user_id !== user.id && !isModerator) {
       return res.status(403).json({ success: false, error: "You do not have permission to delete this comment." });
     }
@@ -6712,7 +6891,9 @@ communityRouter.get("/recent", async (req, res) => {
       createdAt: r.created_at,
       username: r.username,
       displayName: r.display_name || r.username,
-      avatarUrl: r.avatar_url || null
+      avatarUrl: r.avatar_url || null,
+      role: r.user_role || "user",
+      isPremium: Boolean(r.is_premium)
     }));
     return res.json({ comments });
   } catch {

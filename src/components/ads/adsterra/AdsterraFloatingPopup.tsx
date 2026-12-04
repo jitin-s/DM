@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Crown, ExternalLink, Sparkles } from 'lucide-react';
 import { ADS_ENABLED, AD_CONFIG, ADSTERRA_SMARTLINK } from '../../../config/adsConfig';
+import { useAuth } from '../../../context/AuthContext';
 
 const FLOATING_DISMISSED_KEY = 'dm_sponsored_floating_dismissed';
 
@@ -8,12 +9,17 @@ const FLOATING_DISMISSED_KEY = 'dm_sponsored_floating_dismissed';
  * AdsterraFloatingPopup
  * Responsive floating bottom-corner popup card promoting VIP 4K streaming
  * with an always-accessible Cut (X) dismiss button.
+ * Automatically disabled for verified Royal VIP accounts.
  */
 export const AdsterraFloatingPopup: React.FC = () => {
   const [visible, setVisible] = useState(false);
+  const { isPremium } = useAuth();
 
   useEffect(() => {
-    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled) return;
+    if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium) {
+      setVisible(false);
+      return;
+    }
 
     try {
       if (sessionStorage.getItem(FLOATING_DISMISSED_KEY) === '1') {
@@ -28,7 +34,7 @@ export const AdsterraFloatingPopup: React.FC = () => {
     }, 5500);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [isPremium]);
 
   const handleCut = () => {
     setVisible(false);
@@ -39,7 +45,7 @@ export const AdsterraFloatingPopup: React.FC = () => {
     }
   };
 
-  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || !visible) return null;
+  if (!ADS_ENABLED || !AD_CONFIG.adsterra?.enabled || isPremium || !visible) return null;
 
   return (
     <div

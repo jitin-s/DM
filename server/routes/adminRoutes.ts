@@ -1,12 +1,14 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../db';
 import { authenticateUser, requireAdmin } from './authRoutes';
+import { authRateLimiter } from '../middleware/security';
 import { SyncEngine } from '../services/syncEngine';
 import { invalidateCache } from '../middleware/cache';
 
 export const adminRouter = Router();
 
-// Apply auth and require admin role
+// Apply strict rate-limiting, verified auth (Supabase Google Admin or legacy JWT), and admin role enforcement
+adminRouter.use(authRateLimiter);
 adminRouter.use(authenticateUser);
 adminRouter.use(requireAdmin);
 

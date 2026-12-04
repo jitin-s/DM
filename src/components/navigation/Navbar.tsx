@@ -30,6 +30,7 @@ import { api } from '../../services/api';
 import { AnimeItem } from '../../types/anime';
 import { ALL_ANIME_GENRES } from '../../constants/animeConstants';
 import { AdsterraSmartlinkButton } from '../ads/adsterra';
+import { AvatarWithFrame } from '../common/AvatarWithFrame';
 
 interface NavbarProps {
   onOpenSearch: () => void;
@@ -76,7 +77,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
   const navigate = useNavigate();
   const { watchlistIds } = useWatchlist();
   const { titleLanguage, toggleTitleLanguage, getDisplayTitle } = usePreferences();
-  const { authState, user, profile, openAuthModal, openProfileModal } = useAuth();
+  const { authState, user, profile, isPremium, openAuthModal, openProfileModal } = useAuth();
   const displayName =
     profile?.displayName ||
     profile?.username ||
@@ -89,6 +90,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
     (user?.user_metadata?.avatar_url as string) ||
     (user?.user_metadata?.picture as string) ||
     null;
+  const activeFrame = isPremium ? profile?.settings?.avatarFrame || 'royal_gold' : 'none';
 
   useEffect(() => {
     const handleScroll = () => {
@@ -487,19 +489,21 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                 onClick={openProfileModal}
                 aria-label="Account profile"
                 title={profile ? `${displayName} (@${profile.username})` : displayName}
-                className="h-9 inline-flex items-center gap-2 px-2 rounded-lg bg-[#161620] hover:bg-[#20202D] border border-white/10 hover:border-[#F01428]/50 transition-colors cursor-pointer shrink-0 max-w-[132px]"
+                className={`h-9 inline-flex items-center gap-2 px-2 rounded-lg transition-colors cursor-pointer shrink-0 max-w-[148px] ${
+                  isPremium
+                    ? 'bg-gradient-to-r from-[#1A1520] to-[#1D1712] hover:from-[#241C2B] hover:to-[#281F17] border border-amber-400/45 hover:border-amber-300'
+                    : 'bg-[#161620] hover:bg-[#20202D] border border-white/10 hover:border-[#F01428]/50'
+                }`}
               >
-                <div className="w-6 h-6 rounded-full overflow-hidden bg-[#252534] shrink-0 flex items-center justify-center">
-                  {avatarUrl ? (
-                    <img
-                      src={avatarUrl}
-                      alt={displayName}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <User className="w-3.5 h-3.5 text-[#C4C4D4]" />
-                  )}
-                </div>
+                <AvatarWithFrame
+                  avatarUrl={avatarUrl}
+                  alt={displayName}
+                  sizeClass="w-6 h-6"
+                  iconClass="w-3.5 h-3.5 text-[#C4C4D4]"
+                  isPremium={isPremium}
+                  frame={activeFrame}
+                  showCrown={isPremium}
+                />
                 <span className="hidden sm:inline text-xs font-bold text-white truncate">
                   {displayName}
                 </span>
@@ -563,19 +567,34 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch }) => {
                     setIsDrawerOpen(false);
                     openProfileModal();
                   }}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl bg-[#161622] hover:bg-[#1E1E2D] border border-white/10 text-left cursor-pointer transition-colors"
+                  className={`w-full flex items-center gap-3 p-3 rounded-xl text-left cursor-pointer transition-colors ${
+                    isPremium
+                      ? 'bg-gradient-to-r from-[#1A1420] to-[#1D1712] hover:brightness-110 border border-amber-400/40'
+                      : 'bg-[#161622] hover:bg-[#1E1E2D] border border-white/10'
+                  }`}
                 >
-                  <div className="w-9 h-9 rounded-full overflow-hidden bg-[#242434] shrink-0 flex items-center justify-center">
-                    {avatarUrl ? (
-                      <img src={avatarUrl} alt={displayName} className="w-full h-full object-cover" />
-                    ) : (
-                      <User className="w-4 h-4 text-[#C4C4D4]" />
-                    )}
-                  </div>
+                  <AvatarWithFrame
+                    avatarUrl={avatarUrl}
+                    alt={displayName}
+                    sizeClass="w-9 h-9"
+                    iconClass="w-4 h-4 text-[#C4C4D4]"
+                    isPremium={isPremium}
+                    frame={activeFrame}
+                    showCrown={isPremium}
+                  />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-white truncate">{displayName}</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-bold text-white truncate">{displayName}</p>
+                      {isPremium && (
+                        <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 text-[9px] font-black uppercase">
+                          VIP
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] text-[#9E9EB2] truncate">
-                      {profile ? `@${profile.username} • Edit Profile` : 'Signed in • Edit Profile'}
+                      {profile
+                        ? `@${profile.username} • ${isPremium ? 'Ad-Free Royal VIP' : 'Edit Profile'}`
+                        : 'Signed in • Edit Profile'}
                     </p>
                   </div>
                 </button>
