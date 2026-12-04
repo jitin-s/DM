@@ -283,8 +283,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             if (!error && !row) {
               const createdMs = new Date(authUser.created_at || 0).getTime();
-              const isFreshSignup = Number.isFinite(createdMs) && Date.now() - createdMs < 90 * 1000;
-              if (!isFreshSignup) {
+              const lastSignInMs = new Date((authUser as any).last_sign_in_at || 0).getTime();
+              const isFreshAuthSession =
+                (Number.isFinite(createdMs) && Date.now() - createdMs < 90 * 1000) ||
+                (Number.isFinite(lastSignInMs) && Date.now() - lastSignInMs < 90 * 1000);
+              if (!isFreshAuthSession) {
                 await purgeDeletedAccountSession(
                   'Your account profile was removed. Please sign up again to continue.'
                 );

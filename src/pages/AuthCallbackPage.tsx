@@ -7,7 +7,7 @@ import { useAuth, popOAuthReturnPath } from '../context/AuthContext';
 export const AuthCallbackPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { openAuthModal, syncSessionFromClient, refreshProfile } = useAuth();
+  const { openAuthModal, syncSessionFromClient } = useAuth();
 
   useEffect(() => {
     let active = true;
@@ -16,18 +16,34 @@ export const AuthCallbackPage: React.FC = () => {
       window.location.hash.includes('type=recovery');
 
     const finalize = async () => {
+      let callbackError: string | null = null;
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const rawErr =
+        searchParams.get('error_description') ||
+        searchParams.get('error') ||
+        hashParams.get('error_description') ||
+        hashParams.get('error');
+
+      if (rawErr) {
+        callbackError = rawErr.replace(/\+/g, ' ').trim();
+      }
+
       const client = await getSupabaseClient();
-      if (client) {
+      if (client && !callbackError) {
         // Check existing session first because detectSessionInUrl:true may already exchange ?code=...
         const { data: existingData } = await client.auth.getSession();
         const code = searchParams.get('code');
 
         if (!existingData?.session && code) {
-          await client.auth.exchangeCodeForSession(code).catch(() => {});
+          const { error: exErr } = await client.auth.exchangeCodeForSession(code).catch(() => ({
+            error: { message: 'Could not complete OAuth session exchange.' },
+          }));
+          if (exErr && !callbackError) {
+            callbackError = exErr.message;
+          }
         }
 
         await syncSessionFromClient().catch(() => {});
-        await refreshProfile().catch(() => {});
       }
 
       if (!active) return;
@@ -35,7 +51,9 @@ export const AuthCallbackPage: React.FC = () => {
       const returnTo = popOAuthReturnPath();
       navigate(returnTo, { replace: true });
 
-      if (isRecovery) {
+      if (callbackError) {
+        setTimeout(() => openAuthModal('login', undefined, callbackError), 120);
+      } else if (isRecovery) {
         setTimeout(() => openAuthModal('reset'), 120);
       }
     };
@@ -44,7 +62,7 @@ export const AuthCallbackPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [navigate, openAuthModal, syncSessionFromClient, refreshProfile, searchParams]);
+  }, [navigate, openAuthModal, syncSessionFromClient, searchParams]);
 
   return (
     <div className="min-h-[65vh] flex flex-col items-center justify-center gap-3 px-4">

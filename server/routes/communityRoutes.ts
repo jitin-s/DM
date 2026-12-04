@@ -313,10 +313,13 @@ async function ensureProfileExists(user: any) {
   }
 
   const createdMs = new Date(user.created_at || 0).getTime();
-  const isFreshSignup = Number.isFinite(createdMs) && Date.now() - createdMs < FRESH_SIGNUP_WINDOW_MS;
+  const lastSignInMs = new Date(user.last_sign_in_at || 0).getTime();
+  const isFreshAuthSession =
+    (Number.isFinite(createdMs) && Date.now() - createdMs < FRESH_SIGNUP_WINDOW_MS) ||
+    (Number.isFinite(lastSignInMs) && Date.now() - lastSignInMs < FRESH_SIGNUP_WINDOW_MS);
 
-  // Never resurrect a deleted profile for an existing account — require fresh signup instead
-  if (!isFreshSignup) {
+  // Never resurrect a deleted profile for stale sessions — only allow initial provisioning on active signup/sign-in
+  if (!isFreshAuthSession) {
     await admin.auth.admin.deleteUser(user.id).catch(() => {});
     throw new ProfileDeletedError();
   }
